@@ -29,6 +29,10 @@ def test_back_to_editor_button_is_at_top_of_library_sidebar(qapp, data_dir):
     w = _window(lib)
     try:
         btn = w.sidebar_panel.back_to_editor_btn
+        # 5.0.7: the top button reads "Open Library" in the Editor and "Back to Editor" in the Library
+        assert btn.text() == "Open Library"
+        w.show_library()
+        qapp.processEvents()
         assert btn.text() == "Back to Editor"
         assert not btn.icon().isNull()
         lay = w.sidebar_panel.layout()

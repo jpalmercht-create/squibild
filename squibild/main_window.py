@@ -6,9 +6,10 @@ import sys
 
 from .qt import qt_exec, QSize, Qt, QTimer
 from .qt import QAction, QActionGroup, QImage, QKeySequence
-from .qt import (QApplication, QComboBox, QFileDialog, QInputDialog, QLabel,
+from .qt import (QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QInputDialog, QLabel,
                              QMainWindow, QMenu, QMessageBox, QSizePolicy, QSplitter,
-                             QStackedWidget, QStatusBar, QSystemTrayIcon, QToolBar, QVBoxLayout, QWidget)
+                             QStackedWidget, QStatusBar, QSystemTrayIcon, QToolBar, QToolButton,
+                             QVBoxLayout, QWidget)
 
 from . import APP_NAME, __version__
 from .canvas import copy_image_to_clipboard
@@ -42,6 +43,9 @@ QListWidget#CaptureTray::item:selected { background: #1a73e8; color: white; bord
 QListWidget#LibraryGrid { background: #fafbfc; border: 1px solid #d0d7de; }
 QListWidget#LibraryGrid::item:selected { background: #d2e3fc; color: #202124; border-radius: 6px; }
 QTreeWidget#LibrarySidebar { background: #f5f7fa; border: 1px solid #d0d7de; }
+QFrame#SidebarEdgeRail { background: #eef2f6; border-left: 1px solid #cbd5e1; }
+QToolButton#SidebarEdgeHandle { background: #0f8b8d; color: #ffffff; border: 1px solid #0b6e70; border-top-left-radius: 8px; border-bottom-left-radius: 8px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; font-size: 13pt; font-weight: 700; padding: 0px; }
+QToolButton#SidebarEdgeHandle:hover { background: #12a3a5; }
 QLabel#LibraryHeading { font-size: 12pt; }
 QLabel#SidebarTitle { font-size: 10.5pt; color: #1f3b57; padding: 2px 2px; }
 QLabel#SidebarBrandName { font-size: 15pt; font-weight: 700; color: #0f6f71; }
@@ -82,7 +86,34 @@ class MainWindow(QMainWindow):
         self.update_banner.update_now_clicked.connect(self._on_update_now)
         self.update_banner.skip_version_clicked.connect(self._on_skip_update)
         _central_lay.addWidget(self.update_banner)
-        _central_lay.addWidget(self.splitter, 1)
+
+        # 5.0.7: centered collapse/expand handle for the right-hand Library sidebar
+        self._sidebar_collapsed = False
+        self._sidebar_saved_width = 230
+        self.sidebar_edge_rail = QFrame()
+        self.sidebar_edge_rail.setObjectName("SidebarEdgeRail")
+        self.sidebar_edge_rail.setFixedWidth(20)
+        rail_lay = QVBoxLayout(self.sidebar_edge_rail)
+        rail_lay.setContentsMargins(0, 0, 0, 0)
+        rail_lay.setSpacing(0)
+        rail_lay.addStretch(1)
+        self.btn_expand_sidebar = QToolButton()
+        self.btn_expand_sidebar.setObjectName("SidebarEdgeHandle")
+        self.btn_expand_sidebar.setText("‹")
+        self.btn_expand_sidebar.setFixedSize(20, 72)
+        self.btn_expand_sidebar.setToolTip("Expand Library sidebar")
+        self.btn_expand_sidebar.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_expand_sidebar.clicked.connect(lambda: self.set_sidebar_collapsed(False))
+        rail_lay.addWidget(self.btn_expand_sidebar)
+        rail_lay.addStretch(1)
+        self.sidebar_edge_rail.hide()
+        _body = QWidget()
+        _body_lay = QHBoxLayout(_body)
+        _body_lay.setContentsMargins(0, 0, 0, 0)
+        _body_lay.setSpacing(0)
+        _body_lay.addWidget(self.splitter, 1)
+        _body_lay.addWidget(self.sidebar_edge_rail)
+        _central_lay.addWidget(_body, 1)
         self.setCentralWidget(self._central_host)
         self._pending_update: UpdateInfo | None = None
         self._update_worker: UpdateCheckWorker | None = None
@@ -93,6 +124,8 @@ class MainWindow(QMainWindow):
         self._build_menu_bar()
 
         self.sidebar_panel.editor_requested.connect(self.back_to_editor)
+        self.sidebar_panel.open_library_requested.connect(self.open_library_all)
+        self.sidebar_panel.collapse_requested.connect(lambda: self.set_sidebar_collapsed(True))
         self.sidebar_panel.filter_selected.connect(self._on_sidebar_filter)
         self.sidebar_panel.changed.connect(self._library_changed)
         self.sidebar_panel.status.connect(lambda m: self.statusBar().showMessage(m, 4000))
@@ -329,6 +362,7 @@ class MainWindow(QMainWindow):
     def show_editor(self):
         self.stack.setCurrentWidget(self.editor)
         self.act_editor.setChecked(True)
+        self.sidebar_panel.set_library_mode(False)   # 5.0.7: top button reads "Open Library"
 
     def back_to_editor(self):
         """5.0.6: sidebar 'Back to Editor'. Shows the Editor; if nothing is open there,
@@ -344,6 +378,45 @@ class MainWindow(QMainWindow):
         self.library_view.refresh()
         self.stack.setCurrentWidget(self.library_view)
         self.act_library.setChecked(True)
+        self.sidebar_panel.set_library_mode(True)    # 5.0.7: top button reads "Back to Editor"
+
+    def open_library_all(self):
+        """5.0.7: sidebar 'Open Library' (shown in the Editor). Opens All Captures in the
+        main area and turns the button back into 'Back to Editor'."""
+        self.library_view.set_filter(("date", "all"))
+        self.show_library()
+        if self.sidebar_collapsed:
+            self.set_sidebar_collapsed(False)
+
+    # ------------------------------------------------------------ 5.0.7 sidebar collapse / expand
+    @property
+    def sidebar_collapsed(self) -> bool:
+        return self._sidebar_collapsed
+
+    def set_sidebar_collapsed(self, collapsed: bool) -> None:
+        collapsed = bool(collapsed)
+        if collapsed == self._sidebar_collapsed:
+            return
+        if collapsed:
+            sizes = self.splitter.sizes()
+            if len(sizes) == 2 and sizes[1] > 50:
+                self._sidebar_saved_width = sizes[1]
+            self.sidebar_panel.hide()
+            self.sidebar_edge_rail.show()
+            self._sidebar_collapsed = True
+        else:
+            self.sidebar_edge_rail.hide()
+            self.sidebar_panel.show()
+            self._sidebar_collapsed = False
+            sizes = self.splitter.sizes()
+            if len(sizes) == 2:
+                total = sum(sizes) or self.width()
+                side_w = max(210, self._sidebar_saved_width)
+                self.splitter.setSizes([max(400, total - side_w), side_w])
+            self.sidebar_panel._place_collapse_handle()
+
+    def toggle_sidebar(self) -> None:
+        self.set_sidebar_collapsed(not self._sidebar_collapsed)
 
     def open_in_editor(self, cid: int):
         self.editor.open_capture(cid)

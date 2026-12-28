@@ -8,8 +8,8 @@ from .qt import qt_exec, event_point, QMimeData, QSize, Qt, pyqtSignal
 from .qt import QIcon, QPixmap
 from .qt import (QAbstractItemView, QComboBox, QFileDialog, QFormLayout, QHBoxLayout,
                              QInputDialog, QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem,
-                             QMenu, QMessageBox, QPushButton, QSplitter, QTreeWidget, QTreeWidgetItem,
-                             QVBoxLayout, QWidget)
+                             QMenu, QMessageBox, QPushButton, QSplitter, QToolButton, QTreeWidget,
+                             QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from .icons import app_logo_pixmap, icon
 
@@ -80,7 +80,9 @@ class LibrarySidebarPanel(QWidget):
     filter_selected = pyqtSignal(object)   # ("date"|"folder"|"tag", value)
     changed = pyqtSignal()
     status = pyqtSignal(str)
-    editor_requested = pyqtSignal()   # 5.0.6: "Back to Editor" button at the top of the sidebar
+    editor_requested = pyqtSignal()        # 5.0.6: "Back to Editor" button at the top of the sidebar
+    open_library_requested = pyqtSignal()  # 5.0.7: same button reads "Open Library" while in the Editor
+    collapse_requested = pyqtSignal()      # 5.0.7: centered edge handle collapses the sidebar
 
     def __init__(self, library, parent=None):
         super().__init__(parent)
@@ -89,7 +91,7 @@ class LibrarySidebarPanel(QWidget):
         self.setMinimumWidth(210)
         self.setMaximumWidth(340)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 6, 4, 6)
+        lay.setContentsMargins(20, 6, 4, 6)   # 5.0.7: room for the centered edge collapse handle
         lay.setSpacing(6)
 
         # 5.0.6: compact brand header (squirrel logo + wordmark) at the very top of the sidebar
@@ -115,16 +117,19 @@ class LibrarySidebarPanel(QWidget):
         lay.addWidget(brand)
 
         # 5.0.6: prominent, always-visible way back to the Editor (also in View > Editor)
-        self.back_to_editor_btn = QPushButton(icon("editor"), "Back to Editor")
+        # 5.0.7: the same button toggles to "Open Library" while the Editor is showing
+        self._in_library_mode = False
+        self.back_to_editor_btn = QPushButton(icon("library"), "Open Library")
         self.back_to_editor_btn.setObjectName("BackToEditorButton")
-        self.back_to_editor_btn.setToolTip("Switch back to the Editor")
+        self.back_to_editor_btn.setToolTip("Open All Captures in the Library")
         self.back_to_editor_btn.setMinimumHeight(34)
         self.back_to_editor_btn.setStyleSheet(
             "QPushButton#BackToEditorButton { background: #0f8b8d; color: white; font-weight: 600;"
             " border: 1px solid #0b6e70; border-radius: 6px; padding: 6px 10px; text-align: center; }"
             "QPushButton#BackToEditorButton:hover { background: #12a3a5; }"
             "QPushButton#BackToEditorButton:pressed { background: #0b6e70; }")
-        self.back_to_editor_btn.clicked.connect(self.editor_requested.emit)
+        self.back_to_editor_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.back_to_editor_btn.clicked.connect(self._on_top_toggle_clicked)
         lay.addWidget(self.back_to_editor_btn)
 
         hdr = QLabel("<b>Library</b>")
@@ -145,7 +150,54 @@ class LibrarySidebarPanel(QWidget):
             b.clicked.connect(fn)
             row.addWidget(b)
         lay.addLayout(row)
+        # 5.0.7: centered collapse handle on the sidebar edge facing the workspace.
+        # The Library sidebar sits on the right, so the handle hugs its left edge.
+        self.btn_collapse = QToolButton(self)
+        self.btn_collapse.setObjectName("SidebarEdgeHandle")
+        self.btn_collapse.setText("›")
+        self.btn_collapse.setFixedSize(16, 72)
+        self.btn_collapse.setToolTip("Collapse Library sidebar")
+        self.btn_collapse.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_collapse.clicked.connect(self.collapse_requested.emit)
+        self.btn_collapse.show()
+        self._place_collapse_handle()
         self.refresh()
+
+    # ------------------------------------------------------------ 5.0.7 top toggle + edge handle
+    @property
+    def in_library_mode(self) -> bool:
+        return self._in_library_mode
+
+    def set_library_mode(self, in_library: bool) -> None:
+        """Show 'Back to Editor' while the Library is open, 'Open Library' while the Editor is open."""
+        self._in_library_mode = bool(in_library)
+        if self._in_library_mode:
+            self.back_to_editor_btn.setIcon(icon("editor"))
+            self.back_to_editor_btn.setText("Back to Editor")
+            self.back_to_editor_btn.setToolTip("Switch back to the Editor")
+        else:
+            self.back_to_editor_btn.setIcon(icon("library"))
+            self.back_to_editor_btn.setText("Open Library")
+            self.back_to_editor_btn.setToolTip("Open All Captures in the Library")
+
+    def _on_top_toggle_clicked(self) -> None:
+        if self._in_library_mode:
+            self.editor_requested.emit()
+        else:
+            self.open_library_requested.emit()
+
+    def _place_collapse_handle(self) -> None:
+        b = self.btn_collapse
+        b.move(0, max(0, (self.height() - b.height()) // 2))
+        b.raise_()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._place_collapse_handle()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._place_collapse_handle()
 
     def refresh(self, active_filter=None):
         if active_filter is not None:

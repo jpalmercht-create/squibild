@@ -4,6 +4,17 @@ All notable changes to Squibild are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [5.0.7] - 2026-12-27
+
+### Added
+
+- **Centered collapse/expand handle for the Library sidebar**: a tall, narrow handle sits vertically centered on the edge of the Library sidebar that faces the workspace. Click it to collapse the sidebar; a matching handle on a slim rail at the right edge of the window expands it again, restoring the previous sidebar width.
+
+### Changed
+
+- **New larger-camera teal squirrel icon**: the app icon, window/tray icon, sidebar brand logo, empty-Editor logo, Snap icon and packaged icons now use the updated teal squirrel with the larger camera. The light background outside the squirrel is removed with a smooth transparent edge, and the white eye is kept.
+- **Open Library / Back to Editor toggle**: the button at the top of the Library sidebar now reads **Open Library** while the Editor is showing. Clicking it opens **All Captures** in the main area and changes the button to **Back to Editor**; clicking **Back to Editor** returns to the Editor and changes the button back to **Open Library**. The View menu entries are unchanged.
+
 ## [5.0.6] - 2026-12-26
 
 ### Added
