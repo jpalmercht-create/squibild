@@ -215,4 +215,4 @@ def test_larger_camera_teal_icon_is_transparent_and_keeps_white_eye():
 
 def test_version_is_5_0_7():
     import squibild
-    assert squibild.__version__ == "5.0.7"
+    assert squibild.__version__ == "5.0.8"

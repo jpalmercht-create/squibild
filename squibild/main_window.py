@@ -46,6 +46,9 @@ QTreeWidget#LibrarySidebar { background: #f5f7fa; border: 1px solid #d0d7de; }
 QFrame#SidebarEdgeRail { background: #eef2f6; border-left: 1px solid #cbd5e1; }
 QToolButton#SidebarEdgeHandle { background: #0f8b8d; color: #ffffff; border: 1px solid #0b6e70; border-top-left-radius: 8px; border-bottom-left-radius: 8px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; font-size: 13pt; font-weight: 700; padding: 0px; }
 QToolButton#SidebarEdgeHandle:hover { background: #12a3a5; }
+QFrame#TrayEdgeRail { background: #2b2f33; border-top: 1px solid #444; }
+QToolButton#TrayEdgeHandle { background: #0f8b8d; color: #ffffff; border: 1px solid #0b6e70; border-top-left-radius: 8px; border-top-right-radius: 8px; border-bottom-left-radius: 0px; border-bottom-right-radius: 0px; font-size: 13pt; font-weight: 700; padding: 0px; }
+QToolButton#TrayEdgeHandle:hover { background: #12a3a5; }
 QLabel#LibraryHeading { font-size: 12pt; }
 QLabel#SidebarTitle { font-size: 10.5pt; color: #1f3b57; padding: 2px 2px; }
 QLabel#SidebarBrandName { font-size: 15pt; font-weight: 700; color: #0f6f71; }

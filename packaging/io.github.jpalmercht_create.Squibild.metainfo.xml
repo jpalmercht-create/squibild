@@ -63,6 +63,11 @@
     <binary>squibild</binary>
   </provides>
   <releases>
+    <release version="5.0.8" date="2026-12-28">
+      <description>
+        <p>5.0.8 adds a centered collapse/expand handle for the bottom Quick Access strip, fixes bundled Real-ESRGAN AI upscaler detection on Windows, adds an incremental cancelable progress bar for upscaling, and hides Windows helper console windows.</p>
+      </description>
+    </release>
     <release version="5.0.7" date="2026-12-27">
       <description>
         <p>5.0.7 adds a centered collapse/expand handle on the Library sidebar edge, makes the sidebar's top button toggle between Open Library (in the Editor, opening All Captures) and Back to Editor (in the Library), and updates the teal squirrel icon to the new larger-camera artwork with a transparent background.</p>

@@ -930,6 +930,25 @@ class EditorWidget(QWidget):
         self.view = CanvasView()
         lay.addWidget(self.view, 1)
         self.view.empty_state.set_hint(empty_editor_hint(settings))
+        # 5.0.8: centered collapse/expand handle for the bottom Quick Access strip
+        self._tray_collapsed = False
+        self.tray_edge_rail = QFrame()
+        self.tray_edge_rail.setObjectName("TrayEdgeRail")
+        self.tray_edge_rail.setFixedHeight(20)
+        tray_rail_lay = QHBoxLayout(self.tray_edge_rail)
+        tray_rail_lay.setContentsMargins(0, 0, 0, 0)
+        tray_rail_lay.setSpacing(0)
+        tray_rail_lay.addStretch(1)
+        self.btn_toggle_tray = QToolButton()
+        self.btn_toggle_tray.setObjectName("TrayEdgeHandle")
+        self.btn_toggle_tray.setText("▾")
+        self.btn_toggle_tray.setFixedSize(72, 20)
+        self.btn_toggle_tray.setToolTip("Collapse Quick Access strip")
+        self.btn_toggle_tray.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_toggle_tray.clicked.connect(self.toggle_tray)
+        tray_rail_lay.addWidget(self.btn_toggle_tray)
+        tray_rail_lay.addStretch(1)
+        lay.addWidget(self.tray_edge_rail)
         self.tray = CaptureTray()
         lay.addWidget(self.tray)
         self._build_ribbon()
@@ -940,6 +959,23 @@ class EditorWidget(QWidget):
         self.apply_tool_hotkeys()
         self.view.installEventFilter(self)
         self._sync_enabled()
+
+    @property
+    def tray_collapsed(self) -> bool:
+        return bool(self._tray_collapsed)
+
+    def set_tray_collapsed(self, collapsed: bool) -> None:
+        self._tray_collapsed = bool(collapsed)
+        self.tray.setVisible(not self._tray_collapsed)
+        if self._tray_collapsed:
+            self.btn_toggle_tray.setText("▴")
+            self.btn_toggle_tray.setToolTip("Expand Quick Access strip")
+        else:
+            self.btn_toggle_tray.setText("▾")
+            self.btn_toggle_tray.setToolTip("Collapse Quick Access strip")
+
+    def toggle_tray(self) -> None:
+        self.set_tray_collapsed(not self._tray_collapsed)
 
     # ---------------------------------------------------------------- UI
     def _build_ribbon(self):
@@ -3102,6 +3138,7 @@ class EditorWidget(QWidget):
 
         class _EnhanceWorker(QThread):
             finished_result = pyqtSignal(object, object)
+            progress_changed = pyqtSignal(int, str)
 
             def __init__(self, image, parent=None):
                 super().__init__(parent)
@@ -3113,8 +3150,8 @@ class EditorWidget(QWidget):
 
             def run(self):
                 try:
-                    out, _off, info = effects.enhance_upscale_detailed(
-                        self._img,
+                    import inspect
+                    kw = dict(
                         scale=scale,
                         strength=strength,
                         mode=mode,
@@ -3124,6 +3161,15 @@ class EditorWidget(QWidget):
                         cancel_check=lambda: self._cancelled,
                         model=model,
                     )
+                    try:
+                        sig = inspect.signature(effects.enhance_upscale_detailed)
+                        if "progress_cb" in sig.parameters or any(
+                            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                        ):
+                            kw["progress_cb"] = lambda pct, msg: self.progress_changed.emit(int(pct), str(msg))
+                    except Exception:
+                        pass
+                    out, _off, info = effects.enhance_upscale_detailed(self._img, **kw)
                     self.finished_result.emit(out, info)
                 except Exception as exc:
                     self.finished_result.emit(
@@ -3136,21 +3182,35 @@ class EditorWidget(QWidget):
         if mode in ("ai", "auto"):
             est = effects.estimate_ai_enhance_seconds(src.width(), src.height(), scale, model)
             prog_text = f"Enhancing image with AI ({effects.format_enhance_estimate(est)})..."
-        prog = QProgressDialog(prog_text, "Cancel", 0, 0, self)
+        prog = QProgressDialog(prog_text, "Cancel", 0, 100, self)
         prog.setWindowTitle("Enhance / Upscale")
         prog.setWindowModality(Qt.WindowModality.WindowModal)
         prog.setMinimumDuration(0)
+        prog.setAutoClose(False)
+        prog.setAutoReset(False)
+        prog.setValue(2)
 
         holder: dict = {"img": None, "info": {"cancelled": True}}
         worker = _EnhanceWorker(src, self)
 
+        def _on_progress(pct: int, msg: str):
+            prog.setValue(max(0, min(100, int(pct))))
+            if msg:
+                prog.setLabelText(msg)
+
+        def _on_cancel():
+            worker.request_cancel()
+            prog.setLabelText("Cancelling...")
+
         def _done(out_img, info):
             holder["img"] = out_img
             holder["info"] = info or {}
+            prog.setValue(100)
             prog.accept()
 
+        worker.progress_changed.connect(_on_progress)
         worker.finished_result.connect(_done)
-        prog.canceled.connect(worker.request_cancel)
+        prog.canceled.connect(_on_cancel)
         worker.start()
         qt_exec(prog)
         worker.wait(5000)
@@ -3264,6 +3324,7 @@ class EditorWidget(QWidget):
                 self.status.emit("Enhance cancelled")
                 return
             if out_img is None or out_img.isNull():
+                from .qt import QMessageBox
                 QMessageBox.warning(self, "Enhance", info.get("fallback_reason") or "Enhance failed.")
                 return
             sc = self.scene

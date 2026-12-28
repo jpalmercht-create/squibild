@@ -98,9 +98,11 @@ def detect_install_type() -> str:
         if pkg_path.startswith("/usr/"):
             return "deb"
         if shutil.which("dpkg-query"):
+            from .effects import hidden_subprocess_kwargs
             r = subprocess.run(
                 ["dpkg-query", "-W", "-f=${Status}", "squibild"],
                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=2.0,
+                **hidden_subprocess_kwargs(),
             )
             if r.returncode == 0 and b"install ok installed" in (r.stdout or b""):
                 return "deb"

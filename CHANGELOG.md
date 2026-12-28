@@ -4,6 +4,18 @@ All notable changes to Squibild are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [5.0.8] - 2026-12-28
+
+### Added
+
+- **Centered collapse/expand handle for the bottom Quick Access strip**: matches the Library sidebar handle so you can collapse the thumbnail strip to maximize canvas editing space and expand it again with one click.
+- **Incremental upscaling progress bar**: Enhance / Upscale runs in a background thread with live percentage updates parsed from Real-ESRGAN output (and smooth fallback ticks) plus responsive Cancel that stops the worker process immediately.
+
+### Fixed
+
+- **Windows AI upscaler detection**: `find_realesrgan()` now also checks `realesrgan/` next to `sys.executable`, fixing the Windows build where only Fast Lanczos appeared.
+- **Hidden Windows subprocess windows**: helper subprocess calls now pass `CREATE_NO_WINDOW` and `STARTUPINFO` hide flags on Windows so console windows never flash up.
+
 ## [5.0.7] - 2026-12-27
 
 ### Added

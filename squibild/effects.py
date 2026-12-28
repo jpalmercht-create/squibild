@@ -649,6 +649,40 @@ def contrast(img: QImage, amount: int = 0) -> tuple[QImage, QPoint]:
     return pil_to_qimage(Image.merge("RGBA", (nr, ng, nb, a))), QPoint(0, 0)
 
 
+def hidden_subprocess_kwargs() -> dict:
+    """Return Windows subprocess kwargs that prevent flashing console windows."""
+    import subprocess
+    import sys
+
+    if sys.platform != "win32":
+        return {}
+    kw: dict = {}
+    cf = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    if cf:
+        kw["creationflags"] = cf
+    si_cls = getattr(subprocess, "STARTUPINFO", None)
+    use_show = getattr(subprocess, "STARTF_USESHOWWINDOW", 0)
+    if si_cls is not None and use_show:
+        si = si_cls()
+        si.dwFlags |= use_show
+        si.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
+        kw["startupinfo"] = si
+    return kw
+
+
+def parse_realesrgan_progress(text: str) -> float | None:
+    """Extract the latest percentage (0..100) from realesrgan-ncnn-vulkan stderr output."""
+    import re
+    matches = re.findall(r"(\d{1,3}(?:\.\d+)?)\s*%", text or "")
+    if not matches:
+        return None
+    try:
+        val = float(matches[-1])
+        return max(0.0, min(100.0, val))
+    except ValueError:
+        return None
+
+
 def find_realesrgan(configured: str = "") -> str | None:
     """Return path to bundled, configured, or PATH realesrgan-ncnn-vulkan binary."""
     import os
@@ -667,6 +701,11 @@ def find_realesrgan(configured: str = "") -> str | None:
     env_dir = os.environ.get("SQUIBILD_REALESRGAN_DIR")
     if env_dir:
         dirs.append(Path(env_dir))
+    if sys.executable:
+        try:
+            dirs.append(Path(sys.executable).resolve().parent / "realesrgan")
+        except Exception:
+            pass
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
         dirs.append(Path(meipass) / "realesrgan")
@@ -788,6 +827,7 @@ def probe_vulkan_devices(exe: str, timeout: float = 5.0, use_cache: bool = True)
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 timeout=max(1.0, float(timeout)),
+                **hidden_subprocess_kwargs(),
             )
             combined = ((proc.stdout or b"") + b"\n" + (proc.stderr or b"")).decode("utf-8", errors="replace")
             devices = parse_vulkan_devices(combined)
@@ -925,6 +965,7 @@ def enhance_upscale_detailed(
     timeout: float | None = None,
     cancel_check=None,
     model: str | None = DEFAULT_AI_MODEL,
+    progress_cb=None,
 ) -> tuple[QImage, QPoint, dict]:
     """F3/F4: Crash-proof upscale (2x or 4x) with bundled offline Real-ESRGAN AI when available,
     small iGPU tiles, output-size cap, cancellation, optional keep_original_size
@@ -938,8 +979,16 @@ def enhance_upscale_detailed(
     import time
     from pathlib import Path
 
+    def _report(pct: int, msg: str) -> None:
+        if callable(progress_cb):
+            try:
+                progress_cb(max(0, min(100, int(pct))), str(msg))
+            except Exception:
+                pass
+
     sc = 4 if int(scale) >= 4 else 2
     st = max(0, min(100, int(strength)))
+    _report(5, "Preparing image...")
     pil = qimage_to_pil(img)
     orig_size = (max(1, pil.width), max(1, pil.height))
     target_size = _capped_target_size(pil.width, pil.height, sc)
@@ -1005,12 +1054,47 @@ def enhance_upscale_detailed(
                     else:
                         limit = max(1.0, float(timeout))
                         limit_reason = f"AI Enhance timed out after {int(timeout)}s; fell back to Fast mode."
+                    import threading
+
+                    _report(10, "Starting AI upscaler...")
                     proc = subprocess.Popen(
                         cmd,
                         stdout=subprocess.PIPE,
                         stderr=subprocess.PIPE,
+                        **hidden_subprocess_kwargs(),
                     )
-                    deadline = time.monotonic() + limit
+                    err_chunks: list[bytes] = []
+                    latest_pct: dict[str, float | None] = {"val": None}
+
+                    def _drain_stderr() -> None:
+                        stream = proc.stderr
+                        if stream is None:
+                            return
+                        buf = ""
+                        try:
+                            while True:
+                                chunk = stream.read(256)
+                                if not chunk:
+                                    break
+                                err_chunks.append(chunk)
+                                buf += chunk.decode("utf-8", errors="replace")
+                                if "\r" in buf or "\n" in buf:
+                                    parts = buf.replace("\r", "\n").split("\n")
+                                    buf = parts[-1]
+                                    for line in parts[:-1]:
+                                        pct = parse_realesrgan_progress(line)
+                                        if pct is not None:
+                                            latest_pct["val"] = pct
+                        except Exception:
+                            pass
+
+                    reader = threading.Thread(target=_drain_stderr, daemon=True)
+                    reader.start()
+
+                    start_t = time.monotonic()
+                    deadline = start_t + limit
+                    last_reported_pct = 10
+                    last_tick_t = start_t
                     while proc.poll() is None:
                         if callable(cancel_check) and cancel_check():
                             proc.terminate()
@@ -1020,7 +1104,8 @@ def enhance_upscale_detailed(
                                 proc.kill()
                             info["cancelled"] = True
                             return QImage(img), QPoint(0, 0), info
-                        if time.monotonic() > deadline:
+                        now = time.monotonic()
+                        if now > deadline:
                             proc.terminate()
                             try:
                                 proc.wait(timeout=2.0)
@@ -1029,10 +1114,34 @@ def enhance_upscale_detailed(
                             info["fallback_reason"] = limit_reason
                             proc = None
                             break
+                        raw_pct = latest_pct["val"]
+                        if raw_pct is not None:
+                            mapped = int(round(10 + raw_pct * 0.82))
+                            if mapped > last_reported_pct or (now - last_tick_t) >= 0.25:
+                                last_reported_pct = max(last_reported_pct, mapped)
+                                last_tick_t = now
+                                _report(last_reported_pct, f"AI Upscaling... {raw_pct:.0f}%")
+                        elif (now - last_tick_t) >= 0.2:
+                            elapsed = now - start_t
+                            est = max(1.0, float(estimate))
+                            est_pct = int(round(10 + min(0.80, elapsed / (est * 1.15)) * 80))
+                            if est_pct > last_reported_pct:
+                                last_reported_pct = est_pct
+                            last_tick_t = now
+                            _report(last_reported_pct, f"AI Upscaling... {last_reported_pct}%")
                         time.sleep(0.05)
 
                     if proc is not None:
-                        _out, err = proc.communicate(timeout=5.0)
+                        try:
+                            _out = proc.stdout.read() if proc.stdout else b""
+                        except Exception:
+                            _out = b""
+                        reader.join(timeout=2.0)
+                        try:
+                            proc.wait(timeout=5.0)
+                        except Exception:
+                            pass
+                        err = b"".join(err_chunks)
                         if proc.returncode == 0 and out_p.is_file() and out_p.stat().st_size > 0:
                             with Image.open(out_p) as opened:
                                 ai_img = opened.convert("RGBA")
@@ -1052,10 +1161,12 @@ def enhance_upscale_detailed(
             ai_img = None
             info["fallback_reason"] = f"AI Enhance error ({type(exc).__name__}: {exc}); fell back to Fast mode."
 
+    _report(94, "Finalizing enhanced image...")
     if ai_img is not None:
         result_pil = Image.blend(lanczos, ai_img, st / 100.0)
     else:
         # Fast built-in Lanczos + adaptive detail sharpening (alpha preserved)
+        _report(65, "Applying Lanczos + detail sharpening...")
         r, g, b, a = lanczos.split()
         rgb = Image.merge("RGB", (r, g, b))
         if st > 0:
@@ -1067,6 +1178,7 @@ def enhance_upscale_detailed(
     if keep_original_size and result_pil.size != orig_size:
         result_pil = result_pil.resize(orig_size, Image.Resampling.LANCZOS)
 
+    _report(100, "Done")
     return pil_to_qimage(result_pil), QPoint(0, 0), info
 
 

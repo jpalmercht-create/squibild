@@ -263,7 +263,8 @@ class CommandBackend:
         os.unlink(out)
         try:
             for cmd in self.command(mode, out):
-                r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+                from .effects import hidden_subprocess_kwargs
+                r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, **hidden_subprocess_kwargs())
                 if r.returncode != 0:
                     raise CaptureCancelled(r.stderr.strip() or f"{cmd[0]} exited {r.returncode}")
             if not Path(out).exists():
@@ -597,7 +598,8 @@ def _command_fullscreen(binary_cmd: list[str]) -> QImage:
     os.close(fd)
     os.unlink(out)
     try:
-        r = subprocess.run([*binary_cmd, out], capture_output=True, text=True, timeout=30)
+        from .effects import hidden_subprocess_kwargs
+        r = subprocess.run([*binary_cmd, out], capture_output=True, text=True, timeout=30, **hidden_subprocess_kwargs())
         if r.returncode != 0 or not Path(out).exists():
             raise CaptureError(f"{binary_cmd[0]} failed")
         img = QImage(out)
@@ -642,6 +644,7 @@ def _permission_via_gdbus(app_id: str, timeout_s: float) -> bool:
              "--method", PERMISSION_STORE_IFACE + ".SetPermission",
              "screenshot", "true", "screenshot", app_id, "['yes']"],
             capture_output=True, text=True, timeout=timeout_s,
+            **__import__("squibild.effects", fromlist=["hidden_subprocess_kwargs"]).hidden_subprocess_kwargs(),
         )
         return res.returncode == 0
     except Exception:
