@@ -54,6 +54,23 @@ def qapp():
     return _APP
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _isolate_default_upscaler_log(tmp_path_factory):
+    """Keep tests from writing upscaler.log into the real user settings folder."""
+    from squibild import effects
+    original = effects.upscaler_log_path
+    fallback_dir = tmp_path_factory.mktemp("upscaler-log")
+
+    def _path():
+        if os.environ.get("SQUIBILD_DATA_DIR"):
+            return original()
+        return fallback_dir / "upscaler.log"
+
+    effects.upscaler_log_path = _path
+    yield
+    effects.upscaler_log_path = original
+
+
 @pytest.fixture
 def data_dir(tmp_path, monkeypatch):
     path = tmp_path / "data"

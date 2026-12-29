@@ -8,8 +8,7 @@ from .qt import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPix
 from .qt import (QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QSlider,
                              QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFontComboBox,
                              QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QInputDialog,
-                             QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton,
-                             QScrollArea,
+                             QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea,
                              QRadioButton, QSizePolicy, QSpinBox, QStackedWidget, QToolBar, QToolButton,
                              QVBoxLayout, QWidget)
 
@@ -324,6 +323,12 @@ class EnhanceDialog(QDialog):
             self.slow_warning_label.setVisible(False)
 
     def _update_preview(self):
+        try:
+            self._update_preview_impl()
+        except Exception as exc:
+            effects.log_upscaler("Enhance preview failed.", exc)
+
+    def _update_preview_impl(self):
         st = self.strength()
         self.strength_label.setText(f"{st}%")
         # Preview on a small center crop (max 100x75) so dragging stays instant
@@ -3173,11 +3178,14 @@ class EditorWidget(QWidget):
                     out, _off, info = effects.enhance_upscale_detailed(self._img, **kw)
                     self.finished_result.emit(out, info)
                 except Exception as exc:
-                    self.finished_result.emit(
-                        None,
-                        {"used_ai": False, "cancelled": False,
-                         "fallback_reason": f"Enhance failed safely: {exc}"},
-                    )
+                    failure = {"used_ai": False, "cancelled": False,
+                               "fallback_reason": f"Enhance failed safely: {exc}",
+                               "error": True}
+                    effects._log_upscaler_info(failure, exc)
+                    try:
+                        self.finished_result.emit(None, failure)
+                    except Exception as emit_exc:
+                        effects.log_upscaler("Could not deliver Enhance failure to the editor.", emit_exc)
 
         prog_text = "Enhancing image..."
         if mode in ("ai", "auto"):
@@ -3191,42 +3199,105 @@ class EditorWidget(QWidget):
         prog.setAutoReset(False)
         prog.setValue(2)
 
-        holder: dict = {"img": None, "info": {"cancelled": True}}
+        holder: dict = {"img": None, "info": {"cancelled": True}, "received": False}
         worker = _EnhanceWorker(src, self)
+
+        def _close_quietly():
+            try:
+                prog.blockSignals(True)
+                prog.hide()
+            except Exception as exc:
+                effects.log_upscaler("Could not hide Enhance progress dialog.", exc)
+            try:
+                prog.done(QDialog.DialogCode.Accepted)
+            except Exception as exc:
+                effects.log_upscaler("Could not close Enhance progress dialog.", exc)
+            try:
+                prog.blockSignals(False)
+            except Exception:
+                pass
 
         def _on_progress(pct: int, msg: str):
             try:
                 prog.setValue(max(0, min(100, int(pct))))
                 if msg:
                     prog.setLabelText(msg)
-            except Exception:
-                pass
+            except Exception as exc:
+                effects.log_upscaler("Enhance progress dialog update failed.", exc)
 
         def _on_cancel():
             try:
                 worker.request_cancel()
                 prog.setLabelText("Cancelling...")
-            except Exception:
-                pass
+            except Exception as exc:
+                effects.log_upscaler("Enhance cancel request failed.", exc)
 
         def _done(out_img, info):
-            holder["img"] = out_img
-            holder["info"] = info or {}
             try:
-                prog.setValue(100)
-            except Exception:
-                pass
+                holder["img"] = out_img
+                holder["info"] = dict(info) if info else {}
+                holder["received"] = True
+            except Exception as exc:
+                effects.log_upscaler("Could not receive Enhance result.", exc)
+                holder["img"] = None
+                holder["info"] = {"cancelled": False, "error": True,
+                                  "fallback_reason": str(exc), "_upscaler_logged": True}
+                holder["received"] = True
+            _close_quietly()
+
+        def _thread_finished():
             try:
-                prog.accept()
-            except Exception:
-                pass
+                if not holder["received"] and prog.isVisible():
+                    holder["received"] = True
+                    if worker._cancelled:
+                        holder["info"] = {"cancelled": True}
+                    else:
+                        effects.log_upscaler("Enhance worker stopped without returning a result.")
+                        holder["info"] = {"cancelled": False, "error": True,
+                                          "fallback_reason": "Enhance worker stopped without returning a result.",
+                                          "_upscaler_logged": True}
+                    _close_quietly()
+            except Exception as exc:
+                effects.log_upscaler("Could not finish Enhance progress dialog.", exc)
 
         worker.progress_changed.connect(_on_progress)
         worker.finished_result.connect(_done)
+        worker.finished.connect(_thread_finished)
         prog.canceled.connect(_on_cancel)
-        worker.start()
-        qt_exec(prog)
-        worker.wait(5000)
+        dialog_error = False
+        try:
+            worker.start()
+            if not holder["received"]:
+                qt_exec(prog)
+        except Exception as exc:
+            dialog_error = True
+            effects.log_upscaler("Enhance progress dialog failed.", exc)
+            worker.request_cancel()
+        finally:
+            try:
+                # Closing the progress dialog before a result arrives is a user cancel.
+                if not holder["received"]:
+                    worker.request_cancel()
+            except Exception as exc:
+                effects.log_upscaler("Enhance cancel request failed.", exc)
+            try:
+                worker.wait(5000)
+            except Exception as exc:
+                dialog_error = True
+                effects.log_upscaler("Waiting for Enhance worker failed.", exc)
+            try:
+                prog.hide()
+            except Exception as exc:
+                effects.log_upscaler("Could not close Enhance progress dialog.", exc)
+            for signal in (worker.progress_changed, worker.finished_result, worker.finished):
+                try:
+                    signal.disconnect()
+                except Exception:
+                    pass
+        if dialog_error:
+            return None, {"cancelled": False, "error": True,
+                          "fallback_reason": "Enhance progress dialog failed.",
+                          "_upscaler_logged": True}
         return holder["img"], holder["info"]
 
     @staticmethod
@@ -3307,30 +3378,29 @@ class EditorWidget(QWidget):
         sc.replace_item_from_dict(item, after, "Enhance")
 
     def _enhance_effect(self):
-        """Effects > Enhance (Upscale). Never lets an error escape into Qt (which aborts the app)."""
+        """Effects > Enhance (Upscale). Errors are logged quietly and never escape into Qt."""
+        sc = None
+        before = None
+        start_index = None
         try:
+            sc = self.scene
+            if sc:
+                before = sc.snapshot()
+                start_index = sc.undo_stack.index()
             self._enhance_effect_impl()
         except Exception as exc:  # noqa: BLE001 - must never crash the app
-            self._report_enhance_error(exc)
-
-    def _report_enhance_error(self, exc: BaseException) -> None:
-        import traceback
-        detail = f"{type(exc).__name__}: {exc}"
-        try:
-            traceback.print_exc()
-        except Exception:
-            pass
-        try:
-            self.status.emit(f"Enhance failed: {detail}")
-        except Exception:
-            pass
-        try:
-            QMessageBox.warning(
-                self, "Enhance",
-                "Enhance / Upscale could not finish, so the image was left unchanged.\n\n" + detail,
-            )
-        except Exception:
-            pass
+            effects.log_upscaler("Enhance failed; image left unchanged.", exc)
+            try:
+                if sc and before is not None and self.scene is sc:
+                    while start_index is not None and sc.undo_stack.index() > start_index:
+                        idx = sc.undo_stack.index()
+                        sc.undo_stack.undo()
+                        if sc.undo_stack.index() >= idx:
+                            break
+                    if sc.base_image != before["image"] or sc.elements() != before["items"]:
+                        sc.restore(before)
+            except Exception as restore_exc:
+                effects.log_upscaler("Could not restore image after Enhance failure.", restore_exc)
 
     def _enhance_effect_impl(self):
         if not self.scene:
@@ -3360,11 +3430,14 @@ class EditorWidget(QWidget):
                 realesrgan_bin=esrgan, keep_original_size=keep_orig, model=model,
             )
             if info.get("cancelled"):
-                self.status.emit("Enhance cancelled")
                 return
-            if out_img is None or out_img.isNull():
-                QMessageBox.warning(self, "Enhance", info.get("fallback_reason") or "Enhance failed.")
+            if out_img is None or out_img.isNull() or info.get("error"):
+                if not info.get("_upscaler_logged"):
+                    effects.log_upscaler(info.get("fallback_reason") or "Enhance failed: the upscaler returned an empty image.")
                 return
+            note = info.get("fallback_reason")
+            if note and not info.get("_upscaler_logged"):
+                effects.log_upscaler(str(note))
             sc = self.scene
             if single_item is not None:
                 if isinstance(single_item, ImageItem):
@@ -3376,15 +3449,10 @@ class EditorWidget(QWidget):
                 before = sc.snapshot()
                 sc._push_shifted(before, out_img, 0, 0, "Enhance")
                 self.view.fit()
-            note = info.get("fallback_reason")
-            if note:
-                self.status.emit(note)
-                QMessageBox.information(self, "Enhance", note)
-            else:
-                self.status.emit(
-                    f"Enhanced ({'AI' if info.get('used_ai') else 'Fast'} {scale}x"
-                    f"{', kept original size' if keep_orig else ''})"
-                )
+            self.status.emit(
+                f"Enhanced ({'AI' if info.get('used_ai') else 'Fast'} {scale}x"
+                f"{', kept original size' if keep_orig else ''})"
+            )
         else:
             if single_item is not None and isinstance(single_item, ImageItem):
                 out_img, _shift = effects.enhance_upscale(
@@ -3392,7 +3460,7 @@ class EditorWidget(QWidget):
                     realesrgan_bin=esrgan, keep_original_size=keep_orig, model=model,
                 )
                 if out_img is None or out_img.isNull():
-                    QMessageBox.warning(self, "Enhance", "Enhance failed: the upscaler returned an empty image.")
+                    effects.log_upscaler("Enhance failed: the upscaler returned an empty image.")
                     return
                 self._apply_enhanced_to_image_item(single_item, out_img, tight_scene, keep_orig)
                 self.status.emit(

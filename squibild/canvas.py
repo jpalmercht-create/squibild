@@ -1761,6 +1761,8 @@ class CanvasScene(QGraphicsScene):
         fn = effects.EFFECTS[name]
         before = self.snapshot()
         img, shift = fn(self.base_image, **kw)
+        if name == "enhance" and (img is None or img.isNull()):
+            raise ValueError("Enhance failed: the upscaler returned an empty image.")
         return self._push_shifted(before, img, shift.x(), shift.y(), name.replace("_", " ").title())
 
     def render_items_onto(self, img: QImage, items):

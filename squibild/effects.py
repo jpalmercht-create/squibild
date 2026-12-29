@@ -955,6 +955,62 @@ def build_realesrgan_cmd(exe: str, in_path: str, out_path: str, scale: int,
     return cmd
 
 
+UPSCALER_LOG_MAX_BYTES = 1_000_000
+import threading as _threading
+_UPSCALER_LOG_LOCK = _threading.Lock()
+
+
+def upscaler_log_path():
+    """Quiet diagnostic log for Enhance / Upscale, in the app's settings folder."""
+    from .config import Settings
+    return Settings.config_dir() / "upscaler.log"
+
+
+def log_upscaler(message: str, exc: BaseException | None = None) -> None:
+    """Append a timestamped entry to upscaler.log without showing anything to the user.
+
+    The file is capped at about 1 MB; older entries are dropped when it would grow past that.
+    Logging itself never raises.
+    """
+    try:
+        import traceback
+        from datetime import datetime
+        stamp = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+        text = f"[{stamp}] {message}\n"
+        if exc is not None:
+            text += "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+            if not text.endswith("\n"):
+                text += "\n"
+        data = text.encode("utf-8", errors="replace")
+        limit = UPSCALER_LOG_MAX_BYTES
+        if len(data) > limit:
+            header = f"[{stamp}] ".encode("utf-8")
+            data = header + data[-(limit - len(header)):].decode("utf-8", errors="ignore").encode("utf-8")
+        with _UPSCALER_LOG_LOCK:
+            path = upscaler_log_path()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            size = path.stat().st_size if path.exists() else 0
+            if size + len(data) > limit:
+                old = path.read_bytes()
+                keep = max(0, min(limit // 2, limit - len(data)))
+                tail = old[-keep:] if keep else b""
+                cut = tail.find(b"\n[")
+                tail = tail[cut + 1:] if cut >= 0 else b""
+                path.write_bytes(tail + data)
+            else:
+                with path.open("ab") as fh:
+                    fh.write(data)
+    except Exception:
+        pass
+
+
+def _log_upscaler_info(info: dict, exc: BaseException | None = None) -> None:
+    reason = info.get("fallback_reason") if isinstance(info, dict) else ""
+    if reason:
+        log_upscaler(str(reason), exc)
+        info["_upscaler_logged"] = True
+
+
 def enhance_upscale_detailed(
     img: QImage,
     scale: int = 2,
@@ -983,17 +1039,19 @@ def enhance_upscale_detailed(
         if callable(progress_cb):
             try:
                 progress_cb(max(0, min(100, int(pct))), str(msg))
-            except Exception:
-                pass
+            except Exception as exc:
+                log_upscaler("Enhance progress update failed.", exc)
 
     sc = 4 if int(scale) >= 4 else 2
     st = max(0, min(100, int(strength)))
     _report(5, "Preparing image...")
     if img is None or img.isNull() or img.width() < 1 or img.height() < 1:
-        return QImage(), QPoint(0, 0), {
+        empty_info = {
             "used_ai": False, "cancelled": False,
             "fallback_reason": "Enhance failed: the source image is empty.",
         }
+        _log_upscaler_info(empty_info)
+        return QImage(), QPoint(0, 0), empty_info
     pil = qimage_to_pil(img)
     orig_size = (max(1, pil.width), max(1, pil.height))
     target_size = _capped_target_size(pil.width, pil.height, sc)
@@ -1014,6 +1072,7 @@ def enhance_upscale_detailed(
         "model": normalize_ai_model(model),
     }
 
+    ai_error = None
     ai_img = None
     exe = find_realesrgan(realesrgan_bin) if mode in ("auto", "ai") else None
     if mode == "ai" and exe is None:
@@ -1170,7 +1229,13 @@ def enhance_upscale_detailed(
                 except Exception:
                     pass
             ai_img = None
+            ai_error = exc
             info["fallback_reason"] = f"AI Enhance error ({type(exc).__name__}: {exc}); fell back to Fast mode."
+
+    if ai_error is not None:
+        _log_upscaler_info(info, ai_error)
+    else:
+        _log_upscaler_info(info)
 
     _report(94, "Finalizing enhanced image...")
     if ai_img is not None:
