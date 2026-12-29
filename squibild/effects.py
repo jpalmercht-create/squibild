@@ -193,8 +193,8 @@ def _seam_profile(length: int, edge_style: str, amp: int = 8, seed: int = 19) ->
             out.append(val * amp)
         return out
     if edge_style == "wave":
-        period = max(24, amp * 4)
-        return [math.sin(2 * math.pi * i / period) * amp for i in range(length)]
+        wavelength = _wave_wavelength(max(1, length - 1))
+        return [math.sin(2 * math.pi * i / wavelength) * amp for i in range(length)]
     if edge_style == "torn":
         rnd = random.Random(seed)
         step = max(5, amp)
@@ -215,6 +215,137 @@ def _seam_profile(length: int, edge_style: str, amp: int = 8, seed: int = 19) ->
             out.append(y0 + (y1 - y0) * t)
         return out
     return [0.0] * length
+
+
+def _wave_wavelength(along: int) -> float:
+    """About three broad swells across the image, without crowding small images."""
+    along = max(1, along)
+    return max(along / 3.0, float(min(along, 96)))
+
+
+def _wave_amplitude(along: int, available: int) -> float:
+    """Low swells that scale with the cut and stay inside both remaining pieces."""
+    return min(_wave_wavelength(along) / 17.0, max(0.0, (available - 1) * 0.5))
+
+
+def _wave_curve(path: QPainterPath, along: int, base: int, amplitude: float,
+                horizontal: bool, reverse: bool = False, start: bool = True) -> None:
+    """Append a smooth cubic curve following the sine wave."""
+    wavelength = _wave_wavelength(along)
+    segments = max(1, math.ceil(along / min(32.0, max(1.0, wavelength / 16.0))))
+
+    def point(t):
+        angle = 2.0 * math.pi * t / wavelength
+        offset = base + amplitude * math.sin(angle)
+        slope = amplitude * 2.0 * math.pi / wavelength * math.cos(angle)
+        return offset, slope
+
+    def xy(t, offset):
+        return QPointF(offset, t) if not horizontal else QPointF(t, offset)
+
+    ts = [along * i / segments for i in range(segments + 1)]
+    if reverse:
+        ts.reverse()
+    first, _ = point(ts[0])
+    if start:
+        path.moveTo(xy(ts[0], first))
+    else:
+        path.lineTo(xy(ts[0], first))
+    for t0, t1 in zip(ts, ts[1:]):
+        v0, d0 = point(t0)
+        v1, d1 = point(t1)
+        dt = (t1 - t0) / 3.0
+        path.cubicTo(xy(t0 + dt, v0 + d0 * dt),
+                     xy(t1 - dt, v1 - d1 * dt),
+                     xy(t1, v1))
+
+
+def _wave_cut_out(img: QImage, horizontal: bool, c1: int, c2: int, eff_gap: int) -> QImage:
+    """Cut Out with smooth, antialiased, gently rolling Wave edges."""
+    if not horizontal:
+        # Render vertical cuts with the same geometry by transposing the image.
+        src = qimage_to_pil(img).transpose(Image.Transpose.TRANSPOSE)
+        res = _wave_cut_out(pil_to_qimage(src), True, c1, c2, eff_gap)
+        return pil_to_qimage(qimage_to_pil(res).transpose(Image.Transpose.TRANSPOSE))
+
+    w, h = img.width(), img.height()
+    new_h = max(1, h - (c2 - c1) + eff_gap)
+    seam_b = c1 + eff_gap
+    amplitude = _wave_amplitude(w, min(c1, new_h - seam_b))
+    out = new_image(w, new_h)
+
+    # Copy the untouched outer parts directly, and antialias only the strips
+    # containing the curved edges.
+    reach = math.ceil(amplitude) + 2
+    a_lo = max(0, c1 - reach)
+    a_hi = min(new_h, c1 + reach)
+    b_lo = max(0, seam_b - reach)
+    b_hi = min(new_h, seam_b + reach)
+
+    p = QPainter(out)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    mode = QPainter.CompositionMode
+
+    def strip(is_first: bool, lo: int, hi: int) -> QImage | None:
+        if hi <= lo:
+            return None
+        base = c1 if is_first else seam_b
+        shift = 0 if is_first else seam_b - c2
+        layer = new_image(w, hi - lo)
+        lp = QPainter(layer)
+        sy = lo - shift
+        top = max(0, sy)
+        bottom = min(h, hi - shift)
+        if bottom > top:
+            lp.drawImage(0, top - sy, img.copy(0, top, w, bottom - top))
+
+        mask = new_image(w, hi - lo)
+        mp = QPainter(mask)
+        mp.setRenderHint(QPainter.RenderHint.Antialiasing)
+        path = QPainterPath()
+        outer = -2 - lo if is_first else new_h + 2 - lo
+        path.moveTo(0, outer)
+        _wave_curve(path, w, base - lo, amplitude, True, reverse=False, start=False)
+        path.lineTo(w, outer)
+        path.closeSubpath()
+        mp.fillPath(path, QColor(255, 255, 255, 255))
+        mp.end()
+
+        lp.setCompositionMode(mode.CompositionMode_DestinationIn)
+        lp.drawImage(0, 0, mask)
+        lp.end()
+        return layer
+
+    # Untouched regions outside the wave.
+    if not eff_gap:
+        a_lo = b_lo = max(0, c1 - reach)
+        a_hi = b_hi = min(new_h, c1 + reach)
+
+    if a_lo > 0:
+        p.drawImage(0, 0, img.copy(0, 0, w, a_lo))
+    if b_hi < new_h:
+        shift = seam_b - c2
+        src_y = b_hi - shift
+        p.drawImage(0, b_hi, img.copy(0, src_y, w, h - src_y))
+
+    b = strip(False, b_lo, b_hi)
+    a = strip(True, a_lo, a_hi)
+    if not eff_gap:
+        p.setCompositionMode(mode.CompositionMode_Plus)
+    if b is not None:
+        p.drawImage(0, b_lo, b)
+    if a is not None:
+        p.drawImage(0, a_lo, a)
+    p.setCompositionMode(mode.CompositionMode_SourceOver)
+
+    # Keep the subtle seam line used by the other styled cut-outs.
+    for seam_at in ((c1, seam_b) if eff_gap > 0 else (c1,)):
+        seam = QPainterPath()
+        _wave_curve(seam, w, seam_at, amplitude, True)
+        p.setPen(QColor(0, 0, 0, 90))
+        p.drawPath(seam)
+    p.end()
+    return out
 
 
 def _blur_gap_edges(out: QImage, horizontal: bool, edge_a: int, edge_b: int,
@@ -289,6 +420,9 @@ def cut_out(img: QImage, orientation: str, pos1: int, pos2: int,
         out = new_image(new_w, h)
         new_len = new_w
         along = h
+
+    if edge_style == "wave" and part_a is not None and part_b is not None:
+        return _wave_cut_out(img, horizontal, c1, c2, eff_gap)
 
     p = QPainter(out)
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
