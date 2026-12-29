@@ -202,4 +202,6 @@ QT_QPA_PLATFORM=offscreen python -m pytest -q tests
 
 ## License
 
-Squibild's code and artwork, including the app icon and the built-in stamps, are original work released under the [MIT License](LICENSE). Copyright (c) 2026 Joseph Palmer.
+Squibild's code and built-in stamps are released under the [MIT License](LICENSE). Copyright (c) 2026 Joseph Palmer.
+
+The Squibild squirrel icon and logo are the original artwork of Joseph Palmer. Copyright (c) 2026 Joseph Palmer, all rights reserved. They are not covered by the MIT License and may not be reused without permission. See [ICON-LICENSE.md](ICON-LICENSE.md).
