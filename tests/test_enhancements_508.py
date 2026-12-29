@@ -19,7 +19,7 @@ from squibild.qt import QColor, QImage
 
 
 def test_version_508():
-    assert squibild.__version__ == "5.0.8"
+    assert squibild.__version__ == "5.0.9"
 
 
 def test_tray_collapse_expand_handle(qapp, tmp_path):

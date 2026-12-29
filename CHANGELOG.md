@@ -4,6 +4,17 @@ All notable changes to Squibild are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [5.0.9] - 2026-12-28
+
+### Changed
+
+- **Wave cut-out edges**: Wave now uses smooth, antialiased, wide and gently rolling curves that scale with the image, for both horizontal and vertical cuts, with or without a gap. Other edge styles are unchanged.
+- **Upscaler errors are silent**: if Enhance / Upscale fails, the image stays as it was and no popup appears. If AI upscaling is unavailable, the app quietly uses Lanczos. Errors are written to upscaler.log in the settings folder.
+
+### Fixed
+
+- **Upscaler crashes**: fixed a crash when AI upscaling fell back to Lanczos, and made Enhance / Upscale keep the app open if an upscale fails, including on repeated runs.
+
 ## [5.0.8] - 2026-12-28
 
 ### Added

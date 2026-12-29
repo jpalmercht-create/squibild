@@ -63,6 +63,11 @@
     <binary>squibild</binary>
   </provides>
   <releases>
+    <release version="5.0.9" date="2026-12-28">
+      <description>
+        <p>5.0.9 makes Wave cut-out edges smooth, wide and gently rolling for horizontal and vertical cuts, fixes crashes in Enhance / Upscale, and logs upscaler errors silently without popups.</p>
+      </description>
+    </release>
     <release version="5.0.8" date="2026-12-28">
       <description>
         <p>5.0.8 adds a centered collapse/expand handle for the bottom Quick Access strip, fixes bundled Real-ESRGAN AI upscaler detection on Windows, adds an incremental cancelable progress bar for upscaling, and hides Windows helper console windows.</p>
