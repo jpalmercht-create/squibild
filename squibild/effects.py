@@ -989,6 +989,11 @@ def enhance_upscale_detailed(
     sc = 4 if int(scale) >= 4 else 2
     st = max(0, min(100, int(strength)))
     _report(5, "Preparing image...")
+    if img is None or img.isNull() or img.width() < 1 or img.height() < 1:
+        return QImage(), QPoint(0, 0), {
+            "used_ai": False, "cancelled": False,
+            "fallback_reason": "Enhance failed: the source image is empty.",
+        }
     pil = qimage_to_pil(img)
     orig_size = (max(1, pil.width), max(1, pil.height))
     target_size = _capped_target_size(pil.width, pil.height, sc)
@@ -1037,7 +1042,7 @@ def enhance_upscale_detailed(
         try:
             if not skip_ai:
                 models = realesrgan_models_dir(exe)
-                with tempfile.TemporaryDirectory(prefix="squibild-esrgan-") as td:
+                with tempfile.TemporaryDirectory(prefix="squibild-esrgan-", ignore_cleanup_errors=True) as td:
                     in_p = Path(td) / "in.png"
                     out_p = Path(td) / "out.png"
                     ai_in.save(in_p, "PNG")
@@ -1141,6 +1146,12 @@ def enhance_upscale_detailed(
                             proc.wait(timeout=5.0)
                         except Exception:
                             pass
+                        for _stream in (proc.stdout, proc.stderr):
+                            try:
+                                if _stream is not None:
+                                    _stream.close()
+                            except Exception:
+                                pass
                         err = b"".join(err_chunks)
                         if proc.returncode == 0 and out_p.is_file() and out_p.stat().st_size > 0:
                             with Image.open(out_p) as opened:

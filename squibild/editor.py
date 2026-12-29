@@ -8,7 +8,8 @@ from .qt import QAction, QActionGroup, QColor, QIcon, QImage, QKeySequence, QPix
 from .qt import (QApplication, QButtonGroup, QCheckBox, QColorDialog, QComboBox, QSlider,
                              QDialog, QDialogButtonBox, QDoubleSpinBox, QFileDialog, QFontComboBox,
                              QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QInputDialog,
-                             QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea,
+                             QLabel, QLineEdit, QListView, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton,
+                             QScrollArea,
                              QRadioButton, QSizePolicy, QSpinBox, QStackedWidget, QToolBar, QToolButton,
                              QVBoxLayout, QWidget)
 
@@ -3194,19 +3195,31 @@ class EditorWidget(QWidget):
         worker = _EnhanceWorker(src, self)
 
         def _on_progress(pct: int, msg: str):
-            prog.setValue(max(0, min(100, int(pct))))
-            if msg:
-                prog.setLabelText(msg)
+            try:
+                prog.setValue(max(0, min(100, int(pct))))
+                if msg:
+                    prog.setLabelText(msg)
+            except Exception:
+                pass
 
         def _on_cancel():
-            worker.request_cancel()
-            prog.setLabelText("Cancelling...")
+            try:
+                worker.request_cancel()
+                prog.setLabelText("Cancelling...")
+            except Exception:
+                pass
 
         def _done(out_img, info):
             holder["img"] = out_img
             holder["info"] = info or {}
-            prog.setValue(100)
-            prog.accept()
+            try:
+                prog.setValue(100)
+            except Exception:
+                pass
+            try:
+                prog.accept()
+            except Exception:
+                pass
 
         worker.progress_changed.connect(_on_progress)
         worker.finished_result.connect(_done)
@@ -3294,6 +3307,32 @@ class EditorWidget(QWidget):
         sc.replace_item_from_dict(item, after, "Enhance")
 
     def _enhance_effect(self):
+        """Effects > Enhance (Upscale). Never lets an error escape into Qt (which aborts the app)."""
+        try:
+            self._enhance_effect_impl()
+        except Exception as exc:  # noqa: BLE001 - must never crash the app
+            self._report_enhance_error(exc)
+
+    def _report_enhance_error(self, exc: BaseException) -> None:
+        import traceback
+        detail = f"{type(exc).__name__}: {exc}"
+        try:
+            traceback.print_exc()
+        except Exception:
+            pass
+        try:
+            self.status.emit(f"Enhance failed: {detail}")
+        except Exception:
+            pass
+        try:
+            QMessageBox.warning(
+                self, "Enhance",
+                "Enhance / Upscale could not finish, so the image was left unchanged.\n\n" + detail,
+            )
+        except Exception:
+            pass
+
+    def _enhance_effect_impl(self):
         if not self.scene:
             return
         self.scene.clear_effect_preview()
@@ -3324,7 +3363,6 @@ class EditorWidget(QWidget):
                 self.status.emit("Enhance cancelled")
                 return
             if out_img is None or out_img.isNull():
-                from .qt import QMessageBox
                 QMessageBox.warning(self, "Enhance", info.get("fallback_reason") or "Enhance failed.")
                 return
             sc = self.scene
@@ -3353,6 +3391,9 @@ class EditorWidget(QWidget):
                     src, scale=scale, strength=strength, mode="lanczos",
                     realesrgan_bin=esrgan, keep_original_size=keep_orig, model=model,
                 )
+                if out_img is None or out_img.isNull():
+                    QMessageBox.warning(self, "Enhance", "Enhance failed: the upscaler returned an empty image.")
+                    return
                 self._apply_enhanced_to_image_item(single_item, out_img, tight_scene, keep_orig)
                 self.status.emit(
                     f"Enhanced selected item (Fast {scale}x"
