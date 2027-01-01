@@ -80,7 +80,7 @@ def test_3_wayland_minimized_remaps_window_on_capture_success(qapp, tmp_path, mo
     monkeypatch.setattr(w, "_on_wayland", lambda: True)
     monkeypatch.setattr(w, "isActiveWindow", lambda: False)
     calls = []
-    for name in ("hide", "showNormal", "raise_", "activateWindow"):
+    for name in ("hide", "show", "showNormal", "showMaximized", "raise_", "activateWindow"):
         orig = getattr(w, name)
         def _wrap(n, o):
             def f(*a, **k):
@@ -95,8 +95,8 @@ def test_3_wayland_minimized_remaps_window_on_capture_success(qapp, tmp_path, mo
     w._region_overlay.region_selected.emit(_red_image())
     qapp.processEvents()
     # On success, must hide() then showNormal() to remap Wayland surface, then raise & activate
-    assert "hide" in calls and "showNormal" in calls
-    assert calls.index("hide") < calls.index("showNormal")
+    assert "hide" in calls and any(c in calls for c in ("show", "showNormal", "showMaximized"))
+    assert calls.index("hide") < min(calls.index(c) for c in ("show", "showNormal", "showMaximized") if c in calls)
     assert "raise_" in calls and "activateWindow" in calls
     w.editor.shutdown()
     w.close()

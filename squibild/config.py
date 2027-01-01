@@ -240,6 +240,8 @@ class Settings:
     check_updates: bool = True             # F10: check GitHub releases once per 24h on startup
     last_update_check: float = 0.0
     skipped_update_version: str = ""
+    library_thumb_size: int = 200
+    editor_window_state: dict = field(default_factory=dict)
     tool_hotkeys: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_TOOL_HOTKEYS))
 
     active_profile: int = 0
@@ -248,7 +250,7 @@ class Settings:
     def canvas_defaults(self) -> dict:
         skip = {"save_folder", "default_format", "auto_copy", "auto_open_editor",
                 "backend", "capture_shortcut", "active_profile", "profiles",
-                "tool_hotkeys", "realesrgan_path", "check_updates", "last_update_check", "skipped_update_version"}
+                "tool_hotkeys", "realesrgan_path", "check_updates", "last_update_check", "skipped_update_version", "library_thumb_size", "editor_window_state"}
         return {k: v for k, v in asdict(self).items() if k not in skip}
 
     def apply_canvas_defaults(self, d: dict) -> None:

@@ -858,6 +858,11 @@ class CaptureTray(QScrollArea):
         for key, label in (("rename", "Rename..."), ("tag", "Add Tag..."), ("folder", "Move to Folder..."),
                            ("copy", "Copy to Clipboard"), ("export", "Export..."), ("delete", "Delete")):
             m.addAction(label, lambda k=key: self.action_requested.emit(k, cid))
+        m.addSeparator()
+        us = getattr(self, "undo_stack", None)
+        can_u = bool(us is not None and us.can_undo())
+        act_u = m.addAction(f"Undo {us.undo_label()}" if can_u else "Undo", lambda: self.action_requested.emit("undo", cid))
+        act_u.setEnabled(can_u)
         qt_exec(m, self.viewport().mapToGlobal(pos))
 
 
@@ -2921,6 +2926,9 @@ class EditorWidget(QWidget):
                     self.scene.set_item_text(uid, text)
 
     def _on_changed(self):
+        from .qt import is_deleted
+        if is_deleted(self) or is_deleted(self._autosave):
+            return
         self._sync_enabled()
         self._autosave.start()
 

@@ -4,6 +4,22 @@ All notable changes to Squibild are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project uses [Semantic Versioning](https://semver.org/).
 
+## [5.1.0] - 2027-01-01
+
+### Added
+
+- **Remembered editor window state**: the capture editor remembers whether it was maximized, full screen, or at a normal size and position, reopens that way after every capture and on the next launch, rescales when monitor scaling changes, and falls back from disconnected monitors.
+- **Centered zoom**: zoom +/-, the zoom percentage box, View menu zoom actions and Actual Size keep the center of the visible area fixed; Ctrl+wheel remains anchored under the pointer and Fit still fits and centers.
+- **Windows Print Screen over administrator windows**: the Windows installer registers a hidden per-user logon task for `Squibild.exe --printscreen-helper`, which forwards Print Screen only when an administrator window is in front and Squibild is running. The installer stops running processes before upgrading and removes the task on uninstall.
+- **Library right-click menus & Undo**: Cut, Copy, Paste, Delete and Undo on Library thumbnails and sidebar folders, plus Undo on all right-click menus (including the Quick Access tray). Deleting captures, folders or tags is undoable.
+- **Clear Folder & Undo**: Clear Folder and Undo buttons at the bottom of the Library sidebar move the items shown for the selected date, folder or tag to the system Trash / Recycle Bin after confirmation and restore them on Undo.
+- **Library thumbnail sizing**: `-` and `+` buttons next to the Library search field step between thumbnail size presets and remember the choice.
+- **Restyled top bar & Library sidebar**: full-width top bar with the Squibild logo and name to the left of the Library sidebar, compact New Folder / New Tag / Refresh controls in the sidebar header, and contextual tool option rows that scroll horizontally in narrow windows.
+
+### Fixed
+
+- **Flatten crash while editing text**: flattening a text box that is still open for typing now commits and closes the inline editor first, burns the text into the image so every tool can draw over it, and cleans up stale inline editors on snapshot restore. Undo restores the editable text.
+
 ## [5.0.9] - 2026-12-28
 
 ### Changed

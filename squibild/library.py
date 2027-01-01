@@ -609,3 +609,310 @@ class Library:
         self.db.execute("DELETE FROM capture_tags WHERE capture_id = ?", (cid,))
         self.db.commit()
         self.add_tags([cid], names)
+
+
+    # ------------------------------------------------------------ copy/cut/paste + undoable trash
+    def trash_dir(self) -> Path:
+        d = self.root / ".library_trash"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def duplicate_captures(self, ids, folder_id: int | None = None) -> list[int]:
+        """Duplicate capture(s) into *folder_id* preserving image, annotations and tags."""
+        new_ids: list[int] = []
+        for cid in ids:
+            try:
+                src = self.get(int(cid))
+            except KeyError:
+                continue
+            img = self.load_image(int(cid))
+            if img.isNull():
+                continue
+            base_title = f"{src['title']} (Copy)"
+            new_cid = self.add_capture(
+                img,
+                title=base_title,
+                elements=src.get("elements") or [],
+                folder_id=folder_id,
+                source=src.get("source") or "",
+            )
+            if src.get("tags"):
+                self.add_tags([new_cid], src["tags"])
+            new_ids.append(new_cid)
+        return new_ids
+
+    def trash_captures(self, ids) -> dict:
+        """Move capture files to holding trash and delete DB rows; returns a token for restore_captures()."""
+        batch_dir = self.trash_dir() / f"cap_{uuid.uuid4().hex}"
+        batch_dir.mkdir(parents=True, exist_ok=True)
+        records: list[dict] = []
+        for cid in ids:
+            try:
+                row = dict(self._row(int(cid)))
+            except KeyError:
+                continue
+            tags = self.tags_for(int(cid))
+            rec = {
+                "row": row,
+                "tags": tags,
+                "trashed_image": None,
+                "trashed_thumb": None,
+                "trashed_history": None,
+            }
+            img_p = Path(row["image_path"])
+            if img_p.exists():
+                dst = batch_dir / f"{cid}_img{img_p.suffix or '.png'}"
+                shutil.move(str(img_p), str(dst))
+                rec["trashed_image"] = str(dst)
+            th_p = Path(row["thumb_path"])
+            if th_p.exists():
+                dst = batch_dir / f"{cid}_thumb{th_p.suffix or '.png'}"
+                shutil.move(str(th_p), str(dst))
+                rec["trashed_thumb"] = str(dst)
+            hp = self.history_path(int(cid))
+            if hp.exists():
+                dst = batch_dir / f"{cid}_history.json"
+                shutil.move(str(hp), str(dst))
+                rec["trashed_history"] = str(dst)
+            self.db.execute("DELETE FROM captures WHERE id = ?", (int(cid),))
+            records.append(rec)
+        self.db.commit()
+        return {"batch_dir": str(batch_dir), "records": records}
+
+    def restore_captures(self, token: dict) -> list[int]:
+        """Restore captures previously removed by trash_captures()."""
+        restored: list[int] = []
+        for rec in token.get("records", []):
+            row = rec["row"]
+            cid = int(row["id"])
+            img_dst = Path(row["image_path"])
+            img_dst.parent.mkdir(parents=True, exist_ok=True)
+            if rec.get("trashed_image") and Path(rec["trashed_image"]).exists():
+                shutil.move(rec["trashed_image"], str(img_dst))
+            th_dst = Path(row["thumb_path"])
+            th_dst.parent.mkdir(parents=True, exist_ok=True)
+            if rec.get("trashed_thumb") and Path(rec["trashed_thumb"]).exists():
+                shutil.move(rec["trashed_thumb"], str(th_dst))
+            if rec.get("trashed_history") and Path(rec["trashed_history"]).exists():
+                hp = self.history_path(cid)
+                hp.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(rec["trashed_history"], str(hp))
+            fid = row.get("folder_id")
+            if fid is not None:
+                exists_f = self.db.execute("SELECT 1 FROM folders WHERE id = ?", (fid,)).fetchone()
+                if not exists_f:
+                    fid = None
+            self.db.execute(
+                "INSERT OR REPLACE INTO captures(id, title, created_at, updated_at, image_path, thumb_path, "
+                "width, height, elements_json, folder_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    cid, row["title"], row["created_at"], row["updated_at"],
+                    row["image_path"], row["thumb_path"], row["width"], row["height"],
+                    row["elements_json"], fid, row.get("source", ""),
+                ),
+            )
+            if rec.get("tags"):
+                self.add_tags([cid], rec["tags"])
+            restored.append(cid)
+        self.db.commit()
+        bdir = Path(token.get("batch_dir", ""))
+        if bdir.exists():
+            shutil.rmtree(bdir, ignore_errors=True)
+        return restored
+
+    def trash_folder(self, fid: int) -> dict | None:
+        """Delete a folder (moving its captures to unfiled) and return an Undo token."""
+        row = self.db.execute("SELECT * FROM folders WHERE id = ?", (int(fid),)).fetchone()
+        if row is None:
+            return None
+        fids = self._descendant_folder_ids(int(fid))
+        ph = ",".join("?" for _ in fids)
+        folder_rows = [dict(r) for r in self.db.execute(
+            f"SELECT * FROM folders WHERE id IN ({ph}) ORDER BY length(rel_path) ASC", fids
+        ).fetchall()]
+        cap_moves: list[dict] = []
+        caps = self.db.execute(
+            f"SELECT id, folder_id, image_path, title FROM captures WHERE folder_id IN ({ph})", fids
+        ).fetchall()
+        for cap in caps:
+            src = Path(cap["image_path"])
+            new_path = str(src)
+            if src.exists():
+                dst = _unique_path(self.root, _safe_name(cap["title"]), src.suffix or ".png")
+                shutil.move(str(src), str(dst))
+                new_path = str(dst)
+                self.db.execute("UPDATE captures SET folder_id = NULL, image_path = ? WHERE id = ?", (new_path, cap["id"]))
+            else:
+                self.db.execute("UPDATE captures SET folder_id = NULL WHERE id = ?", (cap["id"],))
+            cap_moves.append({
+                "id": int(cap["id"]),
+                "old_folder_id": cap["folder_id"],
+                "old_image_path": str(src),
+                "new_image_path": new_path,
+            })
+        self.db.execute("DELETE FROM folders WHERE id = ?", (int(fid),))
+        self.db.commit()
+        disk_dir = self.root / row["rel_path"]
+        trashed_dir = None
+        if disk_dir.exists():
+            batch_dir = self.trash_dir() / f"fld_{uuid.uuid4().hex}"
+            batch_dir.mkdir(parents=True, exist_ok=True)
+            dst_dir = batch_dir / disk_dir.name
+            shutil.move(str(disk_dir), str(dst_dir))
+            trashed_dir = str(dst_dir)
+        return {
+            "folder_rows": folder_rows,
+            "cap_moves": cap_moves,
+            "trashed_dir": trashed_dir,
+            "orig_rel_path": row["rel_path"],
+        }
+
+    def restore_folder(self, token: dict | None) -> None:
+        """Restore a folder subtree and its capture assignments from trash_folder()."""
+        if not token:
+            return
+        if token.get("trashed_dir") and Path(token["trashed_dir"]).exists():
+            dst = self.root / token["orig_rel_path"]
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if not dst.exists():
+                shutil.move(token["trashed_dir"], str(dst))
+            shutil.rmtree(Path(token["trashed_dir"]).parent, ignore_errors=True)
+        for fr in token.get("folder_rows", []):
+            (self.root / fr["rel_path"]).mkdir(parents=True, exist_ok=True)
+            self.db.execute(
+                "INSERT OR REPLACE INTO folders(id, name, parent_id, rel_path, created_at) VALUES (?, ?, ?, ?, ?)",
+                (fr["id"], fr["name"], fr["parent_id"], fr["rel_path"], fr["created_at"]),
+            )
+        for cm in token.get("cap_moves", []):
+            cur_p = Path(cm["new_image_path"])
+            old_p = Path(cm["old_image_path"])
+            final_p = cm["old_image_path"]
+            if cur_p.exists() and cur_p != old_p:
+                old_p.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(cur_p), str(old_p))
+            elif not old_p.exists() and cur_p.exists():
+                final_p = str(cur_p)
+            self.db.execute(
+                "UPDATE captures SET folder_id = ?, image_path = ? WHERE id = ?",
+                (cm["old_folder_id"], final_p, cm["id"]),
+            )
+        self.db.commit()
+
+    def move_folder(self, fid: int, target_parent_id: int | None) -> dict | None:
+        """Move folder *fid* under *target_parent_id* (None = top-level). Returns undo info or None."""
+        row = self.db.execute("SELECT * FROM folders WHERE id = ?", (int(fid),)).fetchone()
+        if row is None:
+            return None
+        descendants = set(self._descendant_folder_ids(int(fid)))
+        if target_parent_id is not None and int(target_parent_id) in descendants:
+            return None
+        if row["parent_id"] == target_parent_id:
+            return None
+        old_parent = row["parent_id"]
+        old_rel = row["rel_path"]
+        base_safe = _safe_name(row["name"], "folder")
+        if target_parent_id is not None:
+            pr = self.db.execute("SELECT rel_path FROM folders WHERE id = ?", (int(target_parent_id),)).fetchone()
+            if pr is None:
+                return None
+            parent_rel = pr["rel_path"]
+        else:
+            parent_rel = ""
+        cand_rel = f"{parent_rel}/{base_safe}" if parent_rel else base_safe
+        n = 2
+        while self.db.execute("SELECT 1 FROM folders WHERE rel_path = ? AND id != ?", (cand_rel, int(fid))).fetchone():
+            cand_rel = f"{parent_rel}/{base_safe}-{n}" if parent_rel else f"{base_safe}-{n}"
+            n += 1
+        old_dir = self.root / old_rel
+        new_dir = self.root / cand_rel
+        if old_dir.exists() and old_dir != new_dir:
+            new_dir.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(old_dir), str(new_dir))
+        else:
+            new_dir.mkdir(parents=True, exist_ok=True)
+        self.db.execute("UPDATE folders SET parent_id = ?, rel_path = ? WHERE id = ?", (target_parent_id, cand_rel, int(fid)))
+        for sub in self.db.execute("SELECT id, rel_path FROM folders WHERE rel_path LIKE ?", (f"{old_rel}/%",)).fetchall():
+            updated_sub = cand_rel + sub["rel_path"][len(old_rel):]
+            self.db.execute("UPDATE folders SET rel_path = ? WHERE id = ?", (updated_sub, sub["id"]))
+        old_prefix = str(old_dir)
+        new_prefix = str(new_dir)
+        for cap in self.db.execute("SELECT id, image_path FROM captures").fetchall():
+            if cap["image_path"].startswith(old_prefix + os.sep):
+                new_p = new_prefix + cap["image_path"][len(old_prefix):]
+                self.db.execute("UPDATE captures SET image_path = ? WHERE id = ?", (new_p, cap["id"]))
+        self.db.commit()
+        return {"fid": int(fid), "old_parent_id": old_parent}
+
+    def copy_folder(self, fid: int, target_parent_id: int | None) -> int | None:
+        """Duplicate folder *fid* (and its subfolders + captures) under *target_parent_id*."""
+        row = self.db.execute("SELECT * FROM folders WHERE id = ?", (int(fid),)).fetchone()
+        if row is None:
+            return None
+        base_name = row["name"]
+        new_name = base_name
+        if target_parent_id is not None:
+            pr = self.db.execute("SELECT rel_path FROM folders WHERE id = ?", (int(target_parent_id),)).fetchone()
+            parent_rel = pr["rel_path"] if pr else ""
+        else:
+            parent_rel = ""
+        n = 1
+        while True:
+            safe = _safe_name(new_name, "folder")
+            rel = f"{parent_rel}/{safe}" if parent_rel else safe
+            if not self.db.execute("SELECT 1 FROM folders WHERE rel_path = ?", (rel,)).fetchone():
+                break
+            n += 1
+            new_name = f"{base_name} (Copy)" if n == 2 else f"{base_name} (Copy {n - 1})"
+        new_root_id = self.create_folder(new_name, parent_id=target_parent_id)
+        cap_ids = [r["id"] for r in self.db.execute("SELECT id FROM captures WHERE folder_id = ?", (int(fid),)).fetchall()]
+        if cap_ids:
+            self.duplicate_captures(cap_ids, folder_id=new_root_id)
+        children = self.db.execute("SELECT id FROM folders WHERE parent_id = ?", (int(fid),)).fetchall()
+        for ch in children:
+            self.copy_folder(int(ch["id"]), target_parent_id=new_root_id)
+        return new_root_id
+
+    def snapshot_tag(self, name: str) -> dict | None:
+        r = self.db.execute("SELECT id, name FROM tags WHERE name = ?", (name,)).fetchone()
+        if r is None:
+            return None
+        cids = [x["capture_id"] for x in self.db.execute(
+            "SELECT capture_id FROM capture_tags WHERE tag_id = ?", (r["id"],)
+        ).fetchall()]
+        return {"name": r["name"], "capture_ids": cids}
+
+    def restore_tag(self, snap: dict | None) -> None:
+        if not snap:
+            return
+        self.create_tag(snap["name"])
+        if snap.get("capture_ids"):
+            self.add_tags(snap["capture_ids"], [snap["name"]])
+
+
+class LibraryUndoStack:
+    """Undo stack for right-click and inspector Library actions."""
+
+    def __init__(self, max_entries: int = 100):
+        self._entries: list[tuple[str, object]] = []
+        self._max = max_entries
+
+    def push(self, label: str, undo_fn) -> None:
+        self._entries.append((str(label), undo_fn))
+        if len(self._entries) > self._max:
+            self._entries.pop(0)
+
+    def can_undo(self) -> bool:
+        return bool(self._entries)
+
+    def undo_label(self) -> str:
+        return self._entries[-1][0] if self._entries else ""
+
+    def undo(self) -> str | None:
+        if not self._entries:
+            return None
+        label, fn = self._entries.pop()
+        fn()
+        return label
+
+    def clear(self) -> None:
+        self._entries.clear()

@@ -894,6 +894,8 @@ class CanvasScene(QGraphicsScene):
         self.clearSelection()
         for it in self.annotation_items():
             self.removeItem(it)
+        # Drop any open inline text editor that would otherwise point at a removed item.
+        self._drop_orphan_inline_editors()
         self.base_image = state["image"]
         for d in state["items"]:
             self.addItem(item_from_dict(d))
@@ -1769,13 +1771,25 @@ class CanvasScene(QGraphicsScene):
         p = QPainter(img)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         self.exporting = True
+        hidden_edit = []
         try:
             for it in sorted(items, key=lambda i: i.zValue()):
+                # While a text box is being edited the item skips its glyphs (the
+                # inline editor draws them). Flatten must still burn the text in.
+                if getattr(it, "_editing_inline", False):
+                    hidden_edit.append((it, True, getattr(it, "_editing_inline_curved", False)))
+                    it._editing_inline = False
+                    if hasattr(it, "_editing_inline_curved"):
+                        it._editing_inline_curved = False
                 p.save()
                 p.setTransform(it.sceneTransform())
                 it.paint(p, QStyleOptionGraphicsItem(), None)
                 p.restore()
         finally:
+            for it, editing, curved in hidden_edit:
+                it._editing_inline = editing
+                if hasattr(it, "_editing_inline_curved"):
+                    it._editing_inline_curved = curved
             self.exporting = False
             p.end()
 
@@ -1784,8 +1798,32 @@ class CanvasScene(QGraphicsScene):
         self.render_items_onto(img, self.annotation_items())
         return img
 
+    def _commit_inline_edits(self) -> None:
+        """Finish any open on-canvas text edit before flattening or restoring."""
+        for view in list(self.views()):
+            finish = getattr(view, "_finish_inline_edit", None)
+            if finish is not None and getattr(view, "_inline_editor", None) is not None:
+                finish(commit=True)
+
+    def _drop_orphan_inline_editors(self) -> None:
+        """Close any inline editor whose text item is no longer in this scene."""
+        for view in list(self.views()):
+            ed = getattr(view, "_inline_editor", None)
+            if ed is None:
+                continue
+            uid = getattr(view, "_inline_uid", None)
+            it = self.item_by_uid(uid) if uid is not None else None
+            if it is None or it.scene() is not self:
+                finish = getattr(view, "_finish_inline_edit", None)
+                if finish is not None:
+                    finish(commit=False)
+
     def flatten(self, items=None) -> bool:
-        targets = list(items) if items is not None else self.annotation_items()
+        self._commit_inline_edits()
+        if items is not None:
+            targets = [it for it in items if it.scene() is self]
+        else:
+            targets = self.annotation_items()
         if not targets:
             return False
         before = self.snapshot()
@@ -2948,7 +2986,11 @@ class CanvasView(QGraphicsView):
     def zoom(self) -> float:
         return self.transform().m11()
 
-    def set_zoom(self, z: float):
+    def set_zoom(self, z: float, *, anchor_view_pos=None):
+        """Zoom to *z* while keeping *anchor_view_pos* (default: viewport center) fixed."""
+        if anchor_view_pos is None:
+            anchor_view_pos = self.viewport().rect().center()
+        anchor_scene = self.mapToScene(anchor_view_pos)
         z = min(64.0, max(0.05, z))
         self.resetTransform()
         self.scale(z, z)
@@ -2957,7 +2999,22 @@ class CanvasView(QGraphicsView):
             mode = (Qt.TransformationMode.FastTransformation if z >= 2.0
                     else Qt.TransformationMode.SmoothTransformation)
             sc.pixmap_item.setTransformationMode(mode)
+        self._keep_scene_point_at(anchor_scene, anchor_view_pos)
         self.zoom_changed.emit(z)
+
+    def _keep_scene_point_at(self, scene_pt, view_pos) -> None:
+        """Scroll so *scene_pt* stays at viewport position *view_pos*."""
+        try:
+            now = self.mapFromScene(scene_pt)
+            dx = now.x() - view_pos.x()
+            dy = now.y() - view_pos.y()
+            hb, vb = self.horizontalScrollBar(), self.verticalScrollBar()
+            if dx:
+                hb.setValue(hb.value() + int(round(dx)))
+            if dy:
+                vb.setValue(vb.value() + int(round(dy)))
+        except Exception:
+            pass
 
     # ---- 5.0.6: anchor preview (Edit Canvas anchor feedback)
     def show_anchor_preview(self, pads: tuple[int, int, int, int], anchor_index: int,
@@ -3127,7 +3184,9 @@ class CanvasView(QGraphicsView):
 
     def wheelEvent(self, e):
         if e.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            self.zoom_by(1.15 if e.angleDelta().y() > 0 else 1 / 1.15)
+            f = 1.15 if e.angleDelta().y() > 0 else 1 / 1.15
+            self.set_zoom(self.zoom() * f, anchor_view_pos=event_point(e))
+            e.accept()
             return
         super().wheelEvent(e)
 

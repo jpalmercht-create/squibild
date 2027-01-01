@@ -54,12 +54,16 @@ def main(argv=None) -> int:
     ap.add_argument("--capture", choices=["region", "window", "fullscreen"], help="capture immediately")
     ap.add_argument("--delay", type=int, default=0)
     ap.add_argument("--library", action="store_true", help="open in the Library view")
+    ap.add_argument("--printscreen-helper", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
     if sys.stdout is None:  # PyInstaller --windowed on Windows has no console streams
         sys.stdout = open(os.devnull, "w", encoding="utf-8")
     if sys.stderr is None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
     args, qt_args = ap.parse_known_args(argv)
+    if getattr(args, "printscreen_helper", False):
+        from .win_printscreen_helper import run_helper
+        return run_helper()
     if sys.platform == "win32":
         from .win_hotkey import enable_windows_dpi_awareness
         enable_windows_dpi_awareness()
@@ -134,7 +138,7 @@ def main(argv=None) -> int:
             w.show_library()
         QTimer.singleShot(50, lambda: w.capture(args.capture, args.delay))
     else:
-        w.show()
+        w.show_with_saved_placement()
         if args.library:
             w.show_library()
     return qt_exec(app)

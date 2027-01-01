@@ -20,6 +20,10 @@
       drag a box and release to capture a region instantly, then mark it up with arrows, shapes,
       callouts, numbered steps, text, freehand drawing, highlights, blur and stamps.
     </p>
+    <p>
+      Squibild 5.1.0 brings the editor and the Library together under a full-width
+      top bar, with easier ways to organize and restore your captures.
+    </p>
     <p>Features include:</p>
     <ul>
       <li>Instant click-drag-release region capture through the XDG Desktop Portal, with fallbacks for GNOME, wlroots and KDE.</li>
@@ -30,6 +34,13 @@
       <li>Effects such as color filters, greyscale, invert, clarity, brightness, contrast, rotate, opacity, and offline AI Enhance (bundled Real-ESRGAN with Lanczos fallback).</li>
       <li>55 original built-in transparent stamps plus import of your own PNG or SVG images.</li>
       <li>A library sidebar organized by date, folder and tag, mirrored to real folders in the Pictures/Squibild folder.</li>
+      <li>An editor that remembers its window size, position and maximized state across captures and restarts.</li>
+      <li>Centered zoom controls; Ctrl+wheel zooms toward the pointer.</li>
+      <li>Flatten a text box directly while editing it, then draw on the flattened image.</li>
+      <li>A full-width top bar and a restyled Library sidebar with compact New Folder, New Tag and Refresh controls.</li>
+      <li>Library right-click menus with Cut, Copy, Paste, Delete and Undo.</li>
+      <li>Clear Folder, which moves the displayed items to the Trash after confirmation, with Undo to restore them.</li>
+      <li>Thumbnail size buttons next to the Library search field.</li>
     </ul>
   </description>
   <developer id="io.github.jpalmercht_create">
@@ -38,12 +49,28 @@
   <launchable type="desktop-id">io.github.jpalmercht_create.Squibild.desktop</launchable>
   <screenshots>
     <screenshot type="default">
-      <caption>Editor with an arrow, numbered steps, callouts and the library sidebar</caption>
+      <caption>Editor with the full-width top bar, annotations and the Library sidebar</caption>
       <image>https://raw.githubusercontent.com/jpalmercht-create/squibild/main/docs/screenshots/editor-annotations.png</image>
     </screenshot>
     <screenshot>
       <caption>Editing a selected callout with the floating edit box and Callout toolbar</caption>
       <image>https://raw.githubusercontent.com/jpalmercht-create/squibild/main/docs/screenshots/callout-editing.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Library with adjustable thumbnails, Clear Folder and Undo</caption>
+      <image>https://raw.githubusercontent.com/jpalmercht-create/squibild/main/screenshots/library_view.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Library right-click menu with Cut, Copy, Paste and Undo</caption>
+      <image>https://raw.githubusercontent.com/jpalmercht-create/squibild/main/screenshots/squibild_library_context_menu.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Text editing in the Squibild editor</caption>
+      <image>https://raw.githubusercontent.com/jpalmercht-create/squibild/main/screenshots/squibild_text_popup.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Drawing on a flattened image</caption>
+      <image>https://raw.githubusercontent.com/jpalmercht-create/squibild/main/screenshots/squibild_flattened.png</image>
     </screenshot>
   </screenshots>
   <categories>
@@ -63,6 +90,20 @@
     <binary>squibild</binary>
   </provides>
   <releases>
+    <release version="5.1.0" date="2027-01-01">
+      <description>
+        <ul>
+          <li>Capture editor remembers maximized and normal window size/position across captures and restarts.</li>
+          <li>Centered zoom for toolbar, zoom box, menu and Actual Size; Ctrl+wheel stays anchored under the pointer.</li>
+          <li>Windows: Print Screen now captures over administrator windows via a hidden per-user logon helper installed with the Windows setup.</li>
+          <li>Library right-click menus with Cut, Copy, Paste, Delete and Undo for thumbnails and folders, plus Undo on all right-click menus.</li>
+          <li>Clear Folder with confirmation and Undo at the bottom of the Library sidebar (uses system Trash / Recycle Bin).</li>
+          <li>Library thumbnail size - and + buttons next to the search field.</li>
+          <li>Fixed a crash when flattening a text box while it is still open for typing, and allow drawing over flattened text.</li>
+          <li>Restyled full-width top bar and Library sidebar with horizontally scrolling contextual option rows.</li>
+        </ul>
+      </description>
+    </release>
     <release version="5.0.9" date="2026-12-28">
       <description>
         <p>5.0.9 makes Wave cut-out edges smooth, wide and gently rolling for horizontal and vertical cuts, fixes crashes in Enhance / Upscale, and logs upscaler errors silently without popups.</p>

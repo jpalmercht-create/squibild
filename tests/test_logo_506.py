@@ -27,8 +27,8 @@ def test_sidebar_brand_header_above_back_to_editor(qapp, data_dir):
     try:
         sp = w.sidebar_panel
         lay = sp.layout()
-        assert lay.indexOf(sp.brand_header) == 0
-        assert lay.indexOf(sp.back_to_editor_btn) == 1
+        assert w.top_bar.layout().indexOf(sp.brand_header) >= 0
+        assert lay.indexOf(sp.back_to_editor_btn) == 0
         assert sp.brand_name.text() == "Squibild"
         from squibild.main_window import STYLE as _S
         assert "QLabel#SidebarBrandName" in _S and "font-weight: 700" in _S.split("QLabel#SidebarBrandName")[1].split("}")[0]
@@ -39,7 +39,7 @@ def test_sidebar_brand_header_above_back_to_editor(qapp, data_dir):
         assert 40 <= pm.height() / dpr <= 48
         qapp.processEvents()
         assert sp.brand_header.isVisible()
-        assert sp.brand_header.geometry().bottom() <= sp.back_to_editor_btn.geometry().top()
+        assert sp.brand_header.mapTo(w, sp.brand_header.rect().bottomLeft()).y() <= sp.back_to_editor_btn.mapTo(w, sp.back_to_editor_btn.rect().topLeft()).y()
         assert sp.brand_header.height() <= 60          # compact
         # Still there inside a folder view
         fid = lib.create_folder("Shots")

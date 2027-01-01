@@ -19,7 +19,7 @@ from .region_overlay import RegionCaptureOverlay, virtual_desktop_geometry
 from .config import Settings
 from .editor import EditorWidget
 from .icons import app_icon, icon
-from .library import Library
+from .library import Library, LibraryUndoStack
 from .library_view import LibrarySidebarPanel, LibraryView
 from .settings_dialog import SettingsDialog
 from .updater import (
@@ -42,7 +42,23 @@ QListWidget#CaptureTray { background: #2b2f33; color: #e8eaed; border: 0; border
 QListWidget#CaptureTray::item:selected { background: #1a73e8; color: white; border-radius: 4px; }
 QListWidget#LibraryGrid { background: #fafbfc; border: 1px solid #d0d7de; }
 QListWidget#LibraryGrid::item:selected { background: #d2e3fc; color: #202124; border-radius: 6px; }
-QTreeWidget#LibrarySidebar { background: #f5f7fa; border: 1px solid #d0d7de; }
+QTreeWidget#LibrarySidebar { background: #f5f7fa; border: 1px solid #d0d7de; border-radius: 4px; }
+QFrame#MediaSidebar { background: #f5f7fa; border-left: 1px solid #cbd5e1; }
+QLabel#PanelSectionTitle { font-weight: 700; color: #1f3b57; padding: 0px; }
+QPushButton#BackToEditorButton { background: #0f8b8d; color: #ffffff; border: 1px solid #0b6e70; border-radius: 6px; padding: 6px 10px; font-weight: 600; }
+QPushButton#BackToEditorButton:hover { background: #12a3a5; }
+QPushButton#BackToEditorButton:pressed { background: #0b6e70; }
+QToolButton#SidebarHeaderBtn { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px 6px; font-size: 9pt; color: #1f3b57; }
+QToolButton#SidebarHeaderBtn:hover { background: #e8eef5; }
+QToolButton#SidebarActionBtn { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 4px; padding: 4px 6px; font-size: 9pt; color: #1f3b57; }
+QToolButton#SidebarActionBtn:hover { background: #e8eef5; }
+QToolButton#SidebarActionBtn:disabled { color: #94a3b8; background: #f1f5f9; }
+QToolButton#ThumbSizeBtn { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 4px; font-weight: 700; color: #1f3b57; }
+QToolButton#ThumbSizeBtn:hover { background: #e8eef5; }
+QToolButton#ThumbSizeBtn:disabled { color: #94a3b8; background: #f1f5f9; }
+QFrame#TopBar { background: #f5f7fa; border: 0; border-bottom: 1px solid #d0d7de; }
+QFrame#TopBar QToolBar#Ribbon { border: 0; }
+QFrame#TopBarSidebarSpacer { background: #f5f7fa; border: 0; }
 QFrame#SidebarEdgeRail { background: #eef2f6; border-left: 1px solid #cbd5e1; }
 QToolButton#SidebarEdgeHandle { background: #0f8b8d; color: #ffffff; border: 1px solid #0b6e70; border-top-left-radius: 8px; border-bottom-left-radius: 8px; border-top-right-radius: 0px; border-bottom-right-radius: 0px; font-size: 13pt; font-weight: 700; padding: 0px; }
 QToolButton#SidebarEdgeHandle:hover { background: #12a3a5; }
@@ -70,10 +86,15 @@ class MainWindow(QMainWindow):
 
         # v3.1: workspace (Editor / Library) on the left, default-open Library sidebar on the RIGHT
         self.splitter = QSplitter()
-        self.sidebar_panel = LibrarySidebarPanel(self.library)
+        self.splitter.setHandleWidth(8)
+        self.library_undo = LibraryUndoStack()
+        self.sidebar_panel = LibrarySidebarPanel(self.library, undo_stack=self.library_undo)
         self.stack = QStackedWidget()
         self.editor = EditorWidget(self.library, self.settings)
-        self.library_view = LibraryView(self.library, sidebar_panel=self.sidebar_panel)
+        self.editor.tray.undo_stack = self.library_undo
+        self.library_view = LibraryView(self.library, sidebar_panel=self.sidebar_panel, undo_stack=self.library_undo)
+        self.library_view.set_thumbnail_size(getattr(self.settings, "library_thumb_size", 200), emit=False)
+        self.library_view.thumb_size_changed.connect(self._on_library_thumb_size_changed)
         self.stack.addWidget(self.editor)
         self.stack.addWidget(self.library_view)
         self.splitter.addWidget(self.stack)
@@ -116,8 +137,14 @@ class MainWindow(QMainWindow):
         _body_lay.setSpacing(0)
         _body_lay.addWidget(self.splitter, 1)
         _body_lay.addWidget(self.sidebar_edge_rail)
+        from .top_bar import ContextOptionsScroll, TopBar
+        self.top_bar = TopBar(self)
+        self.context_scroll = ContextOptionsScroll(self.editor)
+        _central_lay.addWidget(self.top_bar)
         _central_lay.addWidget(_body, 1)
         self.setCentralWidget(self._central_host)
+        from .window_state import EditorWindowStateTracker
+        self._window_state = EditorWindowStateTracker(self, self.settings)
         self._pending_update: UpdateInfo | None = None
         self._update_worker: UpdateCheckWorker | None = None
         self._download_worker: UpdateDownloadWorker | None = None
@@ -299,11 +326,23 @@ class MainWindow(QMainWindow):
         ok, active, msg = self._win_hotkey.register(sc, allow_fallback=True)
         if ok and active:
             self.act_region.setToolTip(f"Capture region ({active})")
+            from .win_printscreen_helper import start_helper_if_needed
+            start_helper_if_needed()
         if msg and self._win_hotkey.used_fallback:
             self.statusBar().showMessage(msg, 8000)
 
+    def show_with_saved_placement(self):
+        self._window_state.show_initial()
+
+    def _on_library_thumb_size_changed(self, size: int):
+        self.settings.library_thumb_size = int(size)
+        try:
+            self.settings.save()
+        except Exception:
+            pass
+
     def _restore_window(self):
-        self.showNormal()
+        self._window_state.reopen_after_capture(None)
         self.raise_()
         self.activateWindow()
 
@@ -355,16 +394,22 @@ class MainWindow(QMainWindow):
             self.editor.export_dialog()
         elif action == "delete":
             self.editor.close_capture(cid)
-            lib.delete([cid])
+            tok = lib.trash_captures([cid])
+            if tok.get("records"):
+                self.library_undo.push("Delete capture", lambda t=tok: lib.restore_captures(t))
             rest = lib.recent(1)
             if rest and self.editor.current_id is None:
                 self.editor.open_capture(rest[0]["id"])
+        elif action == "undo":
+            self.sidebar_panel.undo_last_action()
+            return
         self.library_view.refresh()
         self.editor.refresh_tray()
 
     def show_editor(self):
         self.stack.setCurrentWidget(self.editor)
         self.act_editor.setChecked(True)
+        self.top_bar.set_tools_visible(True)
         self.sidebar_panel.set_library_mode(False)   # 5.0.7: top button reads "Open Library"
 
     def back_to_editor(self):
@@ -381,6 +426,7 @@ class MainWindow(QMainWindow):
         self.library_view.refresh()
         self.stack.setCurrentWidget(self.library_view)
         self.act_library.setChecked(True)
+        self.top_bar.set_tools_visible(False)
         self.sidebar_panel.set_library_mode(True)    # 5.0.7: top button reads "Back to Editor"
 
     def open_library_all(self):
@@ -407,6 +453,7 @@ class MainWindow(QMainWindow):
             self.sidebar_panel.hide()
             self.sidebar_edge_rail.show()
             self._sidebar_collapsed = True
+            self.top_bar.schedule()
         else:
             self.sidebar_edge_rail.hide()
             self.sidebar_panel.show()
@@ -417,6 +464,7 @@ class MainWindow(QMainWindow):
                 side_w = max(210, self._sidebar_saved_width)
                 self.splitter.setSizes([max(400, total - side_w), side_w])
             self.sidebar_panel._place_collapse_handle()
+        self.top_bar.schedule()
 
     def toggle_sidebar(self) -> None:
         self.set_sidebar_collapsed(not self._sidebar_collapsed)
@@ -489,6 +537,7 @@ class MainWindow(QMainWindow):
             "visible": self.isVisible(),
             "minimized": self.isMinimized(),
             "active": self.isActiveWindow(),
+            "display_state": self._window_state.begin_capture(),
         }
         # Wayland: a minimized GNOME window still reports visible / not minimized /
         # exposed, only inactive. Hiding it and showing it again on Esc would map a
@@ -599,13 +648,13 @@ class MainWindow(QMainWindow):
         leaves it minimized. Destroying and remapping the Wayland surface via
         hide() -> showNormal() maps a fresh, unminimized, focused window on top.
         """
+        st = getattr(self, "_pre_capture_state", None) or {}
         was_left_alone = self._left_alone_for_capture()
         self._pre_capture_state = None
         self.quit_when_capture_cancelled_hidden = False
-        if (was_left_alone or (self._on_wayland() and not self.isActiveWindow())) and self.isVisible():
-            self.hide()
+        remap = (was_left_alone or (self._on_wayland() and not self.isActiveWindow())) and self.isVisible()
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, False)
-        self.showNormal()
+        self._window_state.reopen_after_capture(st.get("display_state"), wayland_remap=remap)
         self.raise_()
         self.activateWindow()
 
@@ -614,10 +663,12 @@ class MainWindow(QMainWindow):
         st = getattr(self, "_pre_capture_state", None) or {"visible": True, "minimized": False, "active": True}
         self._pre_capture_state = None
         if st.get("leave_alone"):
+            self._window_state.end_capture()
             # Wayland window that was minimized or in the background: it was never
             # hidden, so it is still exactly as the user left it. Do not show it.
             return
         if not st["visible"]:
+            self._window_state.end_capture()
             # Window was hidden (fresh --capture launch, or closed to background): stay hidden.
             self.hide()
             if getattr(self, "quit_when_capture_cancelled_hidden", False) and not self.isVisible():
@@ -899,8 +950,9 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Update", msg)
 
     def closeEvent(self, e):
-        if getattr(self, "_win_hotkey", None) is not None:
-            self._win_hotkey.unregister()
-        self.editor.shutdown()
-        self.settings.save()
+        self._window_state.flush()
+        self._window_state.cleanup()
+        self.top_bar.cleanup()
+        if hasattr(self, "editor") and hasattr(self.editor, "shutdown"):
+            self.editor.shutdown()
         super().closeEvent(e)

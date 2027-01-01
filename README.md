@@ -4,9 +4,17 @@
 
 # Squibild
 
-**Capture, annotate and organize screenshots on Linux and Windows.** Squibild is a free, open-source (MIT) screen capture tool with a full annotation editor and a built-in capture library. It is written in Python with Qt (PyQt6 on Linux, PyQt5 on Windows) and Pillow, works on **Linux (Wayland and X11)** and on **Windows 8.1, 10 and 11**.
+**Capture, annotate and organize screenshots on Linux and Windows.** Squibild 5.1.0 is a free, open-source (MIT) screen capture tool with a full annotation editor and a built-in capture library, all under a redesigned full-width top bar beside a Library sidebar. The editor remembers its window size and zooms around the center of your view, and the Library lets you organize captures with right-click menus, adjustable thumbnails and Undo. It is written in Python with Qt (PyQt6 on Linux, PyQt5 on Windows) and Pillow, and works on **Linux (Wayland and X11)** and on **Windows 8.1, 10 and 11**.
 
-![Squibild 5.0 editor with the menu bar, toolbar and annotations](screenshots/squibild_editor_hotkeys.png)
+### Main window
+
+![Squibild 5.1.0 main window with the full-width top bar, annotated capture and Library sidebar](screenshots/squibild_editor_hotkeys.png)
+
+### Editor
+
+| Text editing | Flatten, then draw on the image |
+| --- | --- |
+| ![Text box selected with the edit popup to its right](screenshots/squibild_text_popup.png) | ![Flattened annotations with a new drawing on top](screenshots/squibild_flattened.png) |
 
 | Built-in stamp library | Vertical Cut Out |
 | --- | --- |
@@ -16,13 +24,28 @@
 | --- | --- |
 | ![Clarity effect with live slider preview](screenshots/squibild_clarity_effect.png) | ![Enhance dialog showing offline AI super-resolution ready](screenshots/squibild_enhance_dialog.png) |
 
-![Pixel grid at 3200% zoom with high-contrast scrollbars](screenshots/squibild_pixel_grid_zoom.png)
-
-| Text box with its edit popup on the right | Edit Canvas options |
+| Pixel grid at 3200% zoom | Edit Canvas options |
 | --- | --- |
-| ![Text box selected with the edit popup to its right](screenshots/squibild_text_popup.png) | ![Edit Canvas options: Crop to Content, Expand and custom size](screenshots/squibild_edit_canvas.png) |
+| ![Pixel grid at 3200% zoom with high-contrast scrollbars](screenshots/squibild_pixel_grid_zoom.png) | ![Edit Canvas options: Crop to Content, Expand and custom size](screenshots/squibild_edit_canvas.png) |
 
-![Capture library with the sidebar on the right](screenshots/library_view.png)
+### Library
+
+![Squibild 5.1.0 Library with thumbnail size buttons, Clear Folder and Undo](screenshots/library_view.png)
+
+![Library right-click menu with Cut, Copy, Paste and Undo](screenshots/squibild_library_context_menu.png)
+
+## What's new in 5.1.0
+
+- **Remembered editor window.** The editor remembers whether it was maximized, full screen, or at a normal size and position, and reopens that way after every capture and on the next launch.
+- **Centered zoom.** The zoom buttons, zoom percentage box, View menu zoom actions and Actual Size keep the center of the visible area fixed. <kbd>Ctrl</kbd>+wheel still zooms toward the pointer.
+- **Windows Print Screen over administrator windows.** The Windows installer sets up a helper so <kbd>Print Screen</kbd> starts a capture even when an administrator window is in front, while Squibild is running.
+- **Library right-click menus.** Right-click thumbnails and sidebar folders to Cut, Copy, Paste, Delete and Undo. Undo is available on every right-click menu, including the Quick Access tray.
+- **Clear Folder with Undo.** The **Clear Folder** button at the bottom of the Library sidebar moves the items shown for the selected date, folder or tag to the system Trash / Recycle Bin after confirmation. The adjacent **Undo** button restores them.
+- **Thumbnail size buttons.** The <kbd>-</kbd> and <kbd>+</kbd> buttons next to the Library search field make thumbnails smaller or larger, and Squibild remembers your choice.
+- **Flatten fix.** Flattening a text box while you are still typing in it now commits the text and burns it into the image without crashing, so you can draw on it like any other image. Undo restores the editable text.
+- **Restyled top bar and sidebar.** A full-width top bar shows the Squibild logo and name to the left of the Library sidebar. The sidebar header has compact New Folder, New Tag and Refresh controls, and tool option rows scroll horizontally in narrow windows.
+
+See the [changelog](CHANGELOG.md) for more details.
 
 ## Features
 
@@ -36,6 +59,7 @@
 - **Callouts.** Rectangle, rounded, circle and oval callouts with a draggable tail. Double-click to edit the text while the font edit box stays open beside it.
 - **Steps.** Numbered or lettered badges in several shapes. Double-click to change the label, and edit the text from the editor bar's **Text** field too.
 - **Text** with font family, size, color, bold, italic, underline, outline color and thickness, and shadow.
+- **Flatten** selected objects or everything into the image, then continue drawing on the flattened result; Undo restores editable objects.
 - **Free Draw** in two modes: *Float Draw* (an editable, movable object) and *Flat Draw* (painted straight onto the image), with Smooth, Chalk/Pencil, Spray Paint (Fine) and Spray Paint (Heavy) textures.
 - **Eraser** with circle or square shape and adjustable size. It erases to transparency by default, or to a color you choose, and only affects flattened pixels.
 - **Highlighter** (color and opacity), **Blur** (Gaussian, Pixelate, Box Blur) and **Fill** (flood fill, including transparent areas, with custom colors).
@@ -45,10 +69,11 @@
 - **Insert**: 55 original built-in transparent stamps in six categories, or import your own PNG, SVG, WebP or JPG. Inserted images can be resized, recolored and made more or less opaque.
 - **Select box.** Drag a persistent selection box, resize it by its handles, then right-click to copy the flattened area and right-click to paste it elsewhere as a movable layer. Press <kbd>Delete</kbd> to clear the highlighted area, or drag it to pick it up and move it (the vacated spot is cleared). Select stays active through copy, paste and delete until you choose another tool.
 - **Canvas.** **Edit Canvas** offers Crop to content, Expand (+100 px per side, repeatable) and a custom width and height; **New Blank Canvas** works as before. Pasting an image larger than the canvas asks whether to expand the canvas to fit.
-- **Zoom up to 6400%** with a pixel grid at high zoom, and high-contrast scrollbars.
+- **Zoom up to 6400%** with centered zoom controls, a pixel grid at high zoom, and high-contrast scrollbars.
+- **Persistent editor window** size, position and maximized state.
 - **Single-key tool hotkeys** shown under each toolbar button (for example <kbd>S</kbd> for Select and <kbd>D</kbd> for Draw), reassignable in Settings > Hotkeys.
 - **Saved undo history.** Each image keeps its undo history, even after you close and reopen Squibild.
-- **Library sidebar on the right**, open by default, organized by Dates, Folders and Tags. Captures are saved as real PNG files in `~/Pictures/Squibild`, with subfolders that mirror the folders in the app.
+- **Library sidebar on the right**, open by default, organized by Dates, Folders and Tags. Captures are saved as real PNG files in `~/Pictures/Squibild`, with subfolders that mirror the folders in the app. Organize captures with right-click Cut, Copy and Paste, clear a folder into the Trash, resize thumbnails, and undo changes.
 - **Sticky settings.** Each tool remembers the settings you last used.
 
 ## Install
@@ -57,17 +82,17 @@
 
 Download one of these from the [Releases](https://github.com/jpalmercht-create/squibild/releases) page:
 
-- `Squibild-5.0.5-windows-x64-setup.exe`: a per-user installer. Run it and follow the prompts; it does not need administrator rights. Start Squibild from the Start menu or the desktop shortcut.
-- `Squibild-5.0.5-windows-x64-portable.zip`: a portable build. Extract the zip anywhere and run `Squibild\Squibild.exe`.
+- `Squibild-5.1.0-windows-x64-setup.exe`: the Windows installer. **Administrator rights are required to install it**, because it registers the helper that lets Print Screen work over administrator windows. Run it, approve the administrator prompt and follow the prompts. It replaces an earlier per-user installation of Squibild 5.0.x. Start Squibild normally (without running it as administrator) from the Start menu or the desktop shortcut.
+- `Squibild-5.1.0-windows-x64-portable.zip`: a portable build. Extract the zip anywhere and run `Squibild\Squibild.exe`.
 
-On Windows, <kbd>Print Screen</kbd> (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Print Screen</kbd>) starts a region capture globally, and captures are saved in `%USERPROFILE%\Pictures\Squibild`.
+On Windows, <kbd>Print Screen</kbd> (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Print Screen</kbd>) starts a region capture globally, including over administrator windows when Squibild was installed with the Windows installer. Captures are saved in `%USERPROFILE%\Pictures\Squibild`.
 
 ### Debian / Ubuntu / Linux Mint / Pop!_OS (.deb)
 
-Download `squibild_5.0.5_amd64.deb` from the [Releases](https://github.com/jpalmercht-create/squibild/releases) page, then:
+Download `squibild_5.1.0_amd64.deb` from the [Releases](https://github.com/jpalmercht-create/squibild/releases) page, then:
 
 ```bash
-sudo apt install ./squibild_5.0.5_amd64.deb
+sudo apt install ./squibild_5.1.0_amd64.deb
 squibild
 ```
 
@@ -75,17 +100,17 @@ To remove it: `sudo apt remove squibild`
 
 ### AppImage (portable, any distribution, no installation)
 
-Download `Squibild-5.0.5-x86_64.AppImage` from the [Releases](https://github.com/jpalmercht-create/squibild/releases) page. It bundles Python, PyQt6 and Pillow, so nothing else needs to be installed. Then:
+Download `Squibild-5.1.0-x86_64.AppImage` from the [Releases](https://github.com/jpalmercht-create/squibild/releases) page. It bundles Python, PyQt6 and Pillow, so nothing else needs to be installed. Then:
 
 ```bash
-chmod +x Squibild-5.0.5-x86_64.AppImage
-./Squibild-5.0.5-x86_64.AppImage
+chmod +x Squibild-5.1.0-x86_64.AppImage
+./Squibild-5.1.0-x86_64.AppImage
 ```
 
 If it does not start and complains about `libfuse.so.2` (newer Ubuntu releases no longer install FUSE 2 by default), either install it with `sudo apt install libfuse2t64` (or `libfuse2` on older releases) or run the AppImage without FUSE:
 
 ```bash
-./Squibild-5.0.5-x86_64.AppImage --appimage-extract-and-run
+./Squibild-5.1.0-x86_64.AppImage --appimage-extract-and-run
 ```
 
 Keep the `.AppImage` file in a permanent place (for example `~/Applications`), because the **Bind in GNOME (Wayland)** button in Settings points the Print Screen shortcut at the AppImage file itself. To remove it, just delete the file.
@@ -94,10 +119,10 @@ To build the AppImage yourself: `python3 scripts/build_appimage.py` (writes `Squ
 
 ### Universal installer (Ubuntu, Fedora, Arch, openSUSE and others)
 
-Download and extract `squibild-5.0.5-linux.tar.gz` from the [Releases](https://github.com/jpalmercht-create/squibild/releases) page, then:
+Download and extract `squibild-5.1.0-linux.tar.gz` from the [Releases](https://github.com/jpalmercht-create/squibild/releases) page, then:
 
 ```bash
-tar -xzf squibild-5.0.5-linux.tar.gz
+tar -xzf squibild-5.1.0-linux.tar.gz
 cd squibild
 ./install.sh --venv
 ~/.local/bin/squibild

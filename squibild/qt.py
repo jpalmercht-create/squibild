@@ -265,3 +265,20 @@ def __getattr__(name: str) -> Any:
 
 QThread = QtCore.QThread
 QProgressDialog = QtWidgets.QProgressDialog
+
+
+def is_deleted(obj: Any) -> bool:
+    """Return True if a Qt C++ object has been deleted (PyQt6 and PyQt5 safe)."""
+    if obj is None:
+        return True
+    try:
+        if IS_PYQT6:
+            from PyQt6 import sip
+        else:
+            try:
+                from PyQt5 import sip
+            except ImportError:
+                import sip  # type: ignore[import-not-found]
+        return bool(sip.isdeleted(obj))
+    except Exception:
+        return False

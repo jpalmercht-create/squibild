@@ -27,11 +27,11 @@ title: Squibild
 base: core24
 icon: snap/gui/icon.png
 adopt-info: squibild
-summary: Capture, annotate and organize screenshots on Linux
+summary: Capture, annotate and organize screenshots with an undoable library
 description: |
   Squibild is an open-source screen capture, annotation
   editor and capture library for Linux, designed to work on both Wayland and
-  X11 desktops. Press Print Screen, drag a box and release to capture a region
+  X11 desktops. Squibild 5.1.0 places the editor and Library under a full-width top bar. Press Print Screen, drag a box and release to capture a region
   instantly, then mark it up with arrows, shapes, callouts, numbered steps,
   text, freehand drawing, highlights, blur and stamps.
 
@@ -50,6 +50,13 @@ description: |
     - Built-in transparent stamps plus import of your own PNG or SVG images.
     - A library sidebar organized by date, folder and tag, mirrored to real
       folders in ~/Pictures/Squibild.
+    - An editor that remembers its window size, position and maximized state across captures and restarts.
+    - Centered zoom controls; Ctrl+wheel zooms toward the pointer.
+    - Flatten a text box directly while editing it, then draw on the flattened image.
+    - A full-width top bar and a restyled Library sidebar with compact New Folder, New Tag and Refresh controls.
+    - Library right-click menus with Cut, Copy, Paste, Delete and Undo.
+    - Clear Folder, which moves the displayed items to the Trash after confirmation, with Undo to restore them.
+    - Thumbnail size buttons next to the Library search field.
 license: MIT
 website: https://github.com/jpalmercht-create/squibild
 source-code: https://github.com/jpalmercht-create/squibild
